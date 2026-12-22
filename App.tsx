@@ -28,7 +28,14 @@ import {
   clearHistory,
 } from './src/history';
 import { initTasks } from './src/tasks';
-import { indexDocument, libraryCount } from './src/store';
+import {
+  initInsights,
+  shouldShowBriefing,
+  markBriefingShown,
+  buildBriefingPrompt,
+} from './src/insights';
+import { indexDocument, libraryCount, findPassages } from './src/store';
+import type { Passage } from './src/rag';
 
 type Message = {
   role: 'user' | 'assistant';
@@ -130,6 +137,9 @@ function Workspace() {
   const [notice, setNotice] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
+  const [showBriefing, setShowBriefing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Passage[] | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const lock = useRef(false);
 
@@ -147,9 +157,11 @@ function Workspace() {
       refresh(),
       initHistory().then(() => loadMessages()),
       initTasks(),
+      initInsights().then(() => shouldShowBriefing()),
     ])
-      .then(([_, msgs]) => {
+      .then(([_, msgs, __, briefingDue]) => {
         if (msgs.length) setMessages(msgs);
+        if (briefingDue) setShowBriefing(true);
       })
       .catch(e => setNotice(String(e)));
   }, []);
@@ -202,6 +214,56 @@ function Workspace() {
     setMessages([]);
     setNotice('');
     clearHistory().catch(() => {});
+  }
+
+  function triggerBriefing() {
+    if (!models.chat || lock.current) return;
+    setShowBriefing(false);
+    const prompt = buildBriefingPrompt();
+    const history: Message[] = [{ role: 'user', text: prompt }];
+    setMessages([...history, { role: 'assistant', text: '' }]);
+    run('Preparing briefing', async () => {
+      try {
+        await saveMessage({ role: 'user', content: prompt });
+        let output = '';
+        const result = await runAgent(
+          [{ role: 'user', content: prompt }],
+          {
+            onToken: token => {
+              output += token;
+              setMessages([...history, { role: 'assistant', text: output }]);
+            },
+            onStatus: label => setBusy(label),
+          },
+        );
+        const assistantMsg: Message = {
+          role: 'assistant',
+          text: result.text,
+          sources: result.sources.length ? result.sources : undefined,
+          toolUses: result.toolUses.length ? result.toolUses : undefined,
+        };
+        setMessages([...history, assistantMsg]);
+        await saveMessage({
+          role: 'assistant',
+          content: result.text,
+          sources: assistantMsg.sources,
+          toolUses: assistantMsg.toolUses,
+        });
+        await markBriefingShown();
+      } catch (error) {
+        setMessages([]);
+        throw error;
+      }
+    });
+  }
+
+  function searchLibrary() {
+    const q = searchQuery.trim();
+    if (!q || !models.embedding || lock.current) return;
+    run('Searching', async () => {
+      const passages = await findPassages(q);
+      setSearchResults(passages);
+    });
   }
 
   function send() {
@@ -335,6 +397,13 @@ function Workspace() {
                       onPress={() => setTab('library')}
                     />
                   )}
+                  {models.chat && showBriefing && (
+                    <Action
+                      label="Get daily briefing"
+                      onPress={triggerBriefing}
+                      disabled={!!busy}
+                    />
+                  )}
                   {models.chat && (
                     <Pressable
                       onPress={() =>
@@ -343,7 +412,7 @@ function Workspace() {
                       style={styles.suggestion}
                     >
                       <Text style={styles.sub}>
-                        Try “Summarize the key points in my documents.”
+                        Try "Summarize the key points in my documents."
                       </Text>
                     </Pressable>
                   )}
@@ -427,6 +496,53 @@ function Workspace() {
                 onPress={addDocument}
               />
             </View>
+            {count > 0 && models.embedding && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Knowledge search</Text>
+                <View style={styles.searchRow}>
+                  <TextInput
+                    style={styles.searchInput}
+                    value={searchQuery}
+                    onChangeText={q => {
+                      setSearchQuery(q);
+                      if (!q.trim()) setSearchResults(null);
+                    }}
+                    placeholder="Search your documents…"
+                    placeholderTextColor={muted}
+                    editable={!busy}
+                    returnKeyType="search"
+                    onSubmitEditing={searchLibrary}
+                  />
+                  <Action
+                    label="Search"
+                    secondary
+                    onPress={searchLibrary}
+                    disabled={!!busy || !searchQuery.trim()}
+                  />
+                </View>
+                {searchResults !== null && (
+                  <View style={styles.searchResults}>
+                    {!searchResults.length && (
+                      <Text style={styles.sub}>No matching passages.</Text>
+                    )}
+                    {searchResults.map((p, i) => (
+                      <View key={i} style={styles.searchResult}>
+                        <Text style={styles.sourceLink}>
+                          [{i + 1}] {p.source}
+                        </Text>
+                        <Text
+                          selectable
+                          style={styles.source}
+                          numberOfLines={4}
+                        >
+                          {p.text}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
             <Action
               label="Open chat"
               secondary
@@ -554,6 +670,18 @@ const styles = StyleSheet.create({
   pageTitle: { fontSize: 30, fontWeight: '700', color: ink, letterSpacing: -1 },
   card: { backgroundColor: '#FFFFFF', padding: 18, borderRadius: 20, gap: 10 },
   cardTitle: { fontSize: 20, fontWeight: '700', color: ink },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchInput: {
+    flex: 1,
+    backgroundColor: paper,
+    color: ink,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 15,
+  },
+  searchResults: { gap: 10, marginTop: 4 },
+  searchResult: { gap: 4 },
   notice: {
     marginHorizontal: 22,
     marginTop: 10,
