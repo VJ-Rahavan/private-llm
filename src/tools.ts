@@ -2,6 +2,7 @@ import { findPassages } from './store';
 import { listDocumentSources, getDocumentPassages } from './store';
 import type { Passage } from './rag';
 import { createTask, listTasks, updateTask, type Priority, type TaskStatus } from './tasks';
+import { saveNote, listNotes, searchNotes } from './notes';
 
 export type ToolDefinition = {
   type: 'function';
@@ -151,6 +152,36 @@ export const toolDefinitions: ToolDefinition[] = [
           name: { type: 'string', description: 'Document name from list_documents' },
         },
         required: ['name'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'save_note',
+      description:
+        'Capture a quick note, idea, or thought. Use when the user wants to jot something down or remember a piece of information.',
+      parameters: {
+        type: 'object',
+        properties: {
+          content: { type: 'string', description: 'The note content' },
+          tags: { type: 'string', description: 'Comma-separated tags for categorization' },
+        },
+        required: ['content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_notes',
+      description:
+        'List the user\'s recent notes and captured thoughts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Optional search query to filter notes' },
+        },
       },
     },
   },
@@ -331,6 +362,30 @@ const executors: Record<
       .map((p, i) => `[${i + 1}] ${p.source}\n${p.text}`)
       .join('\n\n');
     return { content, passages };
+  },
+
+  async save_note(args) {
+    const content = String(args.content || '').trim();
+    if (!content) return { content: 'Error: note content is required.' };
+    const tags = args.tags
+      ? String(args.tags).split(',').map((t: string) => t.trim()).filter(Boolean)
+      : [];
+    const note = await saveNote({ content, tags });
+    return {
+      content: `Note #${note.id} saved.` + (tags.length ? ` Tags: ${tags.join(', ')}` : ''),
+    };
+  },
+
+  async list_notes(args) {
+    const query = args.query ? String(args.query).trim() : '';
+    const notes = query ? await searchNotes(query) : await listNotes();
+    if (!notes.length) return { content: query ? 'No matching notes.' : 'No notes yet.' };
+    const lines = notes.map(n => {
+      const date = new Date(n.createdAt).toLocaleDateString();
+      const tags = n.tags.length ? ` [${n.tags.join(', ')}]` : '';
+      return `#${n.id} (${date})${tags}: ${n.content.slice(0, 100)}`;
+    });
+    return { content: lines.join('\n') };
   },
 };
 
