@@ -27,6 +27,7 @@ import {
   saveMessage,
   clearHistory,
 } from './src/history';
+import { initTasks } from './src/tasks';
 import { indexDocument, libraryCount } from './src/store';
 
 type Message = {
@@ -145,6 +146,7 @@ function Workspace() {
     Promise.all([
       refresh(),
       initHistory().then(() => loadMessages()),
+      initTasks(),
     ])
       .then(([_, msgs]) => {
         if (msgs.length) setMessages(msgs);
