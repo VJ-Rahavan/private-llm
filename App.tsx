@@ -33,6 +33,7 @@ import {
   shouldShowBriefing,
   markBriefingShown,
   buildBriefingPrompt,
+  buildPlanningPrompt,
 } from './src/insights';
 import { indexDocument, libraryCount, findPassages } from './src/store';
 import type { Passage } from './src/rag';
@@ -405,16 +406,34 @@ function Workspace() {
                     />
                   )}
                   {models.chat && (
-                    <Pressable
-                      onPress={() =>
-                        setDraft('Summarize the key points in my documents.')
-                      }
-                      style={styles.suggestion}
-                    >
-                      <Text style={styles.sub}>
-                        Try "Summarize the key points in my documents."
-                      </Text>
-                    </Pressable>
+                    <View style={styles.suggestions}>
+                      <Pressable
+                        onPress={() => setDraft(buildPlanningPrompt())}
+                        style={styles.suggestion}
+                      >
+                        <Text style={styles.suggestionText}>Plan my day</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDraft('Show me all my tasks.')}
+                        style={styles.suggestion}
+                      >
+                        <Text style={styles.suggestionText}>View tasks</Text>
+                      </Pressable>
+                      {count > 0 && (
+                        <Pressable
+                          onPress={() =>
+                            setDraft(
+                              'Summarize the key points in my documents.',
+                            )
+                          }
+                          style={styles.suggestion}
+                        >
+                          <Text style={styles.suggestionText}>
+                            Summarize docs
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
                   )}
                 </View>
               )}
@@ -627,7 +646,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   heroBody: { color: muted, fontSize: 16, lineHeight: 24 },
-  suggestion: { paddingVertical: 8 },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggestion: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  suggestionText: { color: accent, fontSize: 14, fontWeight: '600' },
   action: {
     backgroundColor: accent,
     borderRadius: 13,
