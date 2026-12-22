@@ -1,5 +1,7 @@
 import { findPassages } from './store';
+import { listDocumentSources, getDocumentPassages } from './store';
 import type { Passage } from './rag';
+import { createTask, listTasks, updateTask, type Priority, type TaskStatus } from './tasks';
 
 export type ToolDefinition = {
   type: 'function';
@@ -71,6 +73,84 @@ export const toolDefinitions: ToolDefinition[] = [
           },
         },
         required: ['expression'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_task',
+      description:
+        'Create a task or to-do item for the user. Use when the user asks to remember, track, or do something later.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short task title' },
+          details: { type: 'string', description: 'Additional details or notes' },
+          priority: { type: 'string', description: 'high, medium, or low' },
+          due_date: { type: 'string', description: 'Due date in YYYY-MM-DD format' },
+        },
+        required: ['title'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_tasks',
+      description:
+        'List the user\'s tasks. Can filter by status: pending, in_progress, or done.',
+      parameters: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', description: 'Filter by status: pending, in_progress, or done' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_task',
+      description:
+        'Update a task\'s status, priority, title, or details. Use task ID from list_tasks.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'number', description: 'Task ID' },
+          status: { type: 'string', description: 'New status: pending, in_progress, or done' },
+          priority: { type: 'string', description: 'New priority: high, medium, or low' },
+          title: { type: 'string', description: 'New title' },
+          details: { type: 'string', description: 'New details' },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_documents',
+      description:
+        'List all documents in the user\'s library. Returns document names and passage counts.',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_document',
+      description:
+        'Retrieve all passages from a specific document by name. Use for summarization or full review.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Document name from list_documents' },
+        },
+        required: ['name'],
       },
     },
   },
@@ -186,6 +266,71 @@ const executors: Record<
         content: `Error: ${e instanceof Error ? e.message : 'invalid expression'}.`,
       };
     }
+  },
+
+  async create_task(args) {
+    const title = String(args.title || '').trim();
+    if (!title) return { content: 'Error: title is required.' };
+    const priority = (['high', 'medium', 'low'].includes(String(args.priority))
+      ? String(args.priority)
+      : 'medium') as Priority;
+    const dueDate = args.due_date ? String(args.due_date) : undefined;
+    const task = await createTask({
+      title,
+      details: args.details ? String(args.details) : undefined,
+      priority,
+      dueDate,
+    });
+    return {
+      content: `Task #${task.id} created: "${task.title}" [${task.priority}]` +
+        (task.dueDate ? ` due ${task.dueDate}` : ''),
+    };
+  },
+
+  async list_tasks(args) {
+    const validStatuses = ['pending', 'in_progress', 'done'];
+    const status = validStatuses.includes(String(args.status))
+      ? (String(args.status) as TaskStatus)
+      : undefined;
+    const tasks = await listTasks(status);
+    if (!tasks.length) return { content: status ? `No ${status} tasks.` : 'No tasks yet.' };
+    const lines = tasks.map(t => {
+      const due = t.dueDate ? ` due:${t.dueDate}` : '';
+      return `#${t.id} [${t.status}] [${t.priority}] ${t.title}${due}`;
+    });
+    return { content: lines.join('\n') };
+  },
+
+  async update_task(args) {
+    const id = Number(args.id);
+    if (!id) return { content: 'Error: valid task id is required.' };
+    const fields: Record<string, unknown> = {};
+    if (args.status && ['pending', 'in_progress', 'done'].includes(String(args.status)))
+      fields.status = String(args.status);
+    if (args.priority && ['high', 'medium', 'low'].includes(String(args.priority)))
+      fields.priority = String(args.priority);
+    if (args.title) fields.title = String(args.title);
+    if (args.details) fields.details = String(args.details);
+    const updated = await updateTask(id, fields as any);
+    return { content: updated ? `Task #${id} updated.` : `Task #${id} not found.` };
+  },
+
+  async list_documents() {
+    const docs = await listDocumentSources();
+    if (!docs.length) return { content: 'No documents in the library.' };
+    const lines = docs.map(d => `${d.name} (${d.count} passages)`);
+    return { content: lines.join('\n') };
+  },
+
+  async get_document(args) {
+    const name = String(args.name || '').trim();
+    if (!name) return { content: 'Error: document name is required.' };
+    const passages = await getDocumentPassages(name);
+    if (!passages.length) return { content: `No passages found for "${name}".` };
+    const content = passages
+      .map((p, i) => `[${i + 1}] ${p.source}\n${p.text}`)
+      .join('\n\n');
+    return { content, passages };
   },
 };
 
