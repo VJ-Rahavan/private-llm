@@ -29,6 +29,7 @@ App.tsx              UI shell — tabs, chat composer, message list
 src/agent.ts         Agent loop — multi-round tool calling via llama.rn
 src/tools.ts         Tool definitions + executors (search, tasks, docs, datetime, calculate)
 src/tasks.ts         Task CRUD — SQLite-backed to-do management
+src/insights.ts      Daily briefing state and prompt generation
 src/history.ts       Persistent chat history (OP-SQLite)
 src/store.ts         Document splitting, vector store, legacy migration
 src/hybrid.ts        Hybrid retrieval — vector + FTS5 + RRF + MMR
