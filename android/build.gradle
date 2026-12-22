@@ -19,3 +19,12 @@ buildscript {
 }
 
 apply plugin: "com.facebook.react.rootproject"
+
+// Keep native libraries on the NDK version selected by the application.
+subprojects { subproject ->
+    if (subproject.name == "op-engineering_op-sqlite") {
+        subproject.plugins.withId("com.android.library") {
+            subproject.android.ndkVersion = rootProject.ext.ndkVersion
+        }
+    }
+}
