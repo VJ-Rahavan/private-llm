@@ -47,5 +47,9 @@
   },
   "engines": {
     "node": ">= 22.11.0"
+  },
+  "op-sqlite": {
+    "libsql": true,
+    "fts5": true
   }
 }

@@ -16,15 +16,13 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import RNFS from 'react-native-fs';
 import {
   cancelled,
-  findPassages,
   importModel,
-  indexDocument,
   ModelKind,
   openModel,
   paths,
-  readIndex,
 } from './src/local';
 import { contextFor } from './src/rag';
+import { findPassages, indexDocument, libraryCount } from './src/store';
 
 type Message = {
   role: 'user' | 'assistant';
@@ -106,10 +104,10 @@ function Workspace() {
     const [chat, embedding, index] = await Promise.all([
       RNFS.exists(paths.chat),
       RNFS.exists(paths.embedding),
-      readIndex(),
+      libraryCount(),
     ]);
     setModels({ chat, embedding });
-    setCount(index.length);
+    setCount(index);
   }
   useEffect(() => {
     refresh().catch(e => setNotice(String(e)));
