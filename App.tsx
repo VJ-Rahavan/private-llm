@@ -35,6 +35,7 @@ import {
   buildBriefingPrompt,
   buildPlanningPrompt,
 } from './src/insights';
+import { initNotes } from './src/notes';
 import { indexDocument, libraryCount, findPassages } from './src/store';
 import type { Passage } from './src/rag';
 
@@ -159,6 +160,7 @@ function Workspace() {
       initHistory().then(() => loadMessages()),
       initTasks(),
       initInsights().then(() => shouldShowBriefing()),
+      initNotes(),
     ])
       .then(([_, msgs, __, briefingDue]) => {
         if (msgs.length) setMessages(msgs);
@@ -418,6 +420,12 @@ function Workspace() {
                         style={styles.suggestion}
                       >
                         <Text style={styles.suggestionText}>View tasks</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDraft('Note: ')}
+                        style={styles.suggestion}
+                      >
+                        <Text style={styles.suggestionText}>Capture a thought</Text>
                       </Pressable>
                       {count > 0 && (
                         <Pressable

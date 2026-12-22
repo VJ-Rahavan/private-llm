@@ -1,6 +1,7 @@
 import { openModel } from './local';
 import { libraryCount } from './store';
 import { taskCount } from './tasks';
+import { noteCount } from './notes';
 import {
   toolDefinitions,
   executeTool,
@@ -30,7 +31,11 @@ export async function runAgent(
   history: { role: string; content: string }[],
   callbacks: AgentCallbacks,
 ): Promise<AgentResult> {
-  const [docCount, tasks] = await Promise.all([libraryCount(), taskCount()]);
+  const [docCount, tasks, notes] = await Promise.all([
+    libraryCount(),
+    taskCount(),
+    noteCount(),
+  ]);
   const hasDocTools = docCount > 0;
   const tools: ToolDefinition[] = hasDocTools
     ? toolDefinitions
@@ -44,6 +49,8 @@ export async function runAgent(
       : '') +
     'Use create_task when the user wants to remember, plan, or track something. ' +
     (tasks > 0 ? `The user has ${tasks} active task${tasks === 1 ? '' : 's'}. ` : '') +
+    'Use save_note to capture quick thoughts, ideas, or information the user mentions. ' +
+    (notes > 0 ? `The user has ${notes} saved note${notes === 1 ? '' : 's'}. ` : '') +
     'Cite retrieved passages using [1], [2], etc. ' +
     'If the tools do not help, answer from your own knowledge.';
 
