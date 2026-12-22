@@ -1,0 +1,74 @@
+# Offline AI
+
+A native React Native workspace for local GGUF chat and retrieval-augmented generation (RAG). Inspired by [Private Mind](https://github.com/software-mansion-labs/private-mind).
+
+## What runs locally
+
+- Chat generation uses llama.cpp through `llama.rn`.
+- Import a separate GGUF embedding model to index TXT, Markdown and CSV files.
+- Documents are split into overlapping passages, embedded on the device and stored in the app's document directory.
+- Questions retrieve the highest-scoring passages by cosine similarity. Tap a retrieved passage under an answer to inspect its text.
+- Chat history lives in memory for the current app session. Models and the document index persist across restarts.
+
+The app does not download models or call a hosted inference service. Obtain compatible model files separately and import them through **Models & documents**. Initial development dependency installation requires internet access. An installed release build can run offline after model import. Debug builds normally need Metro.
+
+## Development
+
+Requirements are Node 22.11 or newer, npm, and the native toolchain for your platform. For iOS use macOS, Xcode and CocoaPods. For Android use Android Studio, Android SDK 36, Build Tools 36.0.0, NDK 27.1.12297006 and JDK 17.
+
+```sh
+npm ci
+npm run typecheck
+npm test -- --runInBand
+npm run lint
+```
+
+The `llama.rn` install script downloads native libraries from its GitHub release and verifies their checksums. This can take several minutes. If install scripts were disabled, run `node node_modules/llama.rn/install/download-native-artifacts.js` before building.
+
+For iOS
+
+```sh
+cd ios
+pod install
+cd ..
+npm run ios
+```
+
+For Android, start an emulator or connect a device, then run
+
+```sh
+npm run android
+```
+
+The Android project builds the generic CPU variant of llama.rn from source. You can also build an APK directly with Gradle:
+
+```sh
+cd android
+./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
+cd ..
+```
+
+The first native build can take several minutes. The project sets `rnllamaVariants=rnllama` in `android/gradle.properties` to limit compilation to the generic CPU variant. Remove that setting to build the additional optimized variants.
+
+Use `npm start` to start Metro separately if needed. For an offline installation, build a release with the JavaScript bundle embedded using the native release build tooling.
+
+## Model setup
+
+1. Download a chat GGUF and an embedding GGUF onto the device. Examples include [Qwen2.5 1.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and [Nomic Embed Text v1.5 GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF). Check each model's license and choose a quantization that fits device memory.
+2. Open **Models & documents**, then import each file in its corresponding card. Import copies the file into app storage, so allow space for temporary copies.
+3. Add a UTF-8 TXT, Markdown or CSV file under 2 MB. Repeat to add more documents.
+4. Open **Chat** and ask a question about the document. Chat works without an embedding model when the library is empty.
+
+Nomic files whose names contain “nomic” receive the model's query and document prefixes. Other embedding models use plain text. Replacing the embedding model clears the existing index, so import the documents again. The app uses CPU inference for broad device compatibility and opens each model only when needed. Large models may be slow or exceed device memory.
+
+## Project layout
+
+- `App.tsx` contains the chat and library interface.
+- `src/local.ts` handles file import, model lifecycle, embedding and index persistence.
+- `src/rag.ts` contains chunking and similarity retrieval.
+- `__tests__/rag.test.ts` covers the retrieval helpers.
+- `ios/` and `android/` contain the native projects.
+
+This is a starter implementation. The index is a JSON file scanned in memory, intended for small libraries. Larger collections would benefit from a database and incremental indexing. PDF extraction and model downloads are outside the current implementation.
+
+# private-llm
