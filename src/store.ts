@@ -2,12 +2,12 @@ import RNFS from 'react-native-fs';
 import { OPSQLiteVectorStore } from '@react-native-rag/op-sqlite';
 import {
   RecursiveCharacterTextSplitter,
-  type QueryResult,
 } from 'react-native-rag';
 import { LlamaEmbeddings } from './embeddings';
 import { databaseName, countVectors } from './database';
 import { cancelled, paths, selectFile } from './local';
 import { type Passage } from './rag';
+import { ensureKeywordIndex, hybridSearch } from './hybrid';
 
 type LegacyPassage = Passage & { vector: number[] };
 
@@ -19,12 +19,17 @@ async function legacyIndex(): Promise<LegacyPassage[]> {
 }
 
 async function withStore<T>(
-  task: (store: OPSQLiteVectorStore) => Promise<T>,
+  task: (
+    store: OPSQLiteVectorStore,
+    embeddings: LlamaEmbeddings,
+    keywordReady: boolean,
+  ) => Promise<T>,
 ): Promise<T> {
   const embeddings = new LlamaEmbeddings();
   const store = new OPSQLiteVectorStore({ name: databaseName, embeddings });
   try {
     await store.load();
+    const keywordReady = await ensureKeywordIndex(store);
     // Preserve the original JSON library on the first use of the new store.
     const legacy = await legacyIndex();
     for (const p of legacy) {
@@ -44,7 +49,7 @@ async function withStore<T>(
     }
     if (legacy.length && (await RNFS.exists(paths.index)))
       await RNFS.unlink(paths.index);
-    return await task(store);
+    return await task(store, embeddings, keywordReady);
   } finally {
     await embeddings.unload();
     store.db.close();
@@ -100,20 +105,10 @@ export async function indexDocument(): Promise<number> {
   }
 }
 
-export function passageFromResult(result: QueryResult): Passage {
-  return {
-    id: result.id,
-    text: result.document ?? '',
-    source: String(result.metadata?.source ?? 'Document'),
-  };
-}
-
 export async function findPassages(question: string): Promise<Passage[]> {
   if (!(await libraryCount())) return [];
-  return withStore(async store =>
-    (await store.query({ queryText: question, nResults: 4 })).map(
-      passageFromResult,
-    ),
+  return withStore((store, embeddings, keywordReady) =>
+    hybridSearch(store, embeddings, question, keywordReady),
   );
 }
 
