@@ -14,7 +14,7 @@ The app does not download models or call a hosted inference service. Obtain comp
 
 ## Development
 
-Requirements are Node 22.11 or newer, npm, and the native toolchain for your platform. For iOS use macOS, Xcode and CocoaPods. For Android use Android Studio, Android SDK 36, Build Tools 36.0.0, NDK 27.1.12297006 and JDK 17.
+Requirements are Node 22.11 or newer, npm, and the native toolchain for your platform. For iOS use macOS, Xcode and CocoaPods. For Android use Android Studio, Android SDK 36, Build Tools 36.0.0, NDK 29.0.14206865 and JDK 17.
 
 ```sh
 npm ci

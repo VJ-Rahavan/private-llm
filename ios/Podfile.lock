@@ -40,7 +40,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - op-sqlite (15.2.7):
+  - op-sqlite (15.2.14):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2436,7 +2436,7 @@ SPEC CHECKSUMS:
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: 8eaef89a1d77c3a7f49585c435f2582b1370b9b1
   llama-rn: f910b48df9a43e8e9ccd00c4e42c76b9f5be18ae
-  op-sqlite: 9df09378d95c81b69dcc54a68ba7a1ba9f4d9d6b
+  op-sqlite: 26a277a2aba29b61ac824c514936568588c13afe
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
   RCTDeprecation: 962d9c091b971b897a2fce6952a0f2402ee2f7ec
   RCTRequired: b470ddbc0b75c79c51a66393569c09c67d43a1b9
