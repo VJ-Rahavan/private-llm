@@ -1,5 +1,6 @@
 import { openModel } from './local';
 import { libraryCount } from './store';
+import { taskCount } from './tasks';
 import {
   toolDefinitions,
   executeTool,
@@ -23,22 +24,26 @@ export type AgentCallbacks = {
   onStatus: (label: string) => void;
 };
 
+const docOnlyTools = new Set(['search_documents', 'list_documents', 'get_document']);
+
 export async function runAgent(
   history: { role: string; content: string }[],
   callbacks: AgentCallbacks,
 ): Promise<AgentResult> {
-  const docCount = await libraryCount();
-  const tools: ToolDefinition[] =
-    docCount > 0
-      ? toolDefinitions
-      : toolDefinitions.filter(t => t.function.name !== 'search_documents');
+  const [docCount, tasks] = await Promise.all([libraryCount(), taskCount()]);
+  const hasDocTools = docCount > 0;
+  const tools: ToolDefinition[] = hasDocTools
+    ? toolDefinitions
+    : toolDefinitions.filter(t => !docOnlyTools.has(t.function.name));
 
   const system =
     'You are a helpful assistant running locally on the user\'s device. ' +
     'Use the provided tools when they would help answer the question. ' +
-    (docCount > 0
-      ? 'Always use search_documents when the user asks about their documents. '
+    (hasDocTools
+      ? 'Use search_documents when the user asks about their documents. Use get_document to retrieve a full document for summarization. '
       : '') +
+    'Use create_task when the user wants to remember, plan, or track something. ' +
+    (tasks > 0 ? `The user has ${tasks} active task${tasks === 1 ? '' : 's'}. ` : '') +
     'Cite retrieved passages using [1], [2], etc. ' +
     'If the tools do not help, answer from your own knowledge.';
 
