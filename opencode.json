@@ -1,0 +1,4 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": "Offline-first React Native AI assistant. llama.rn 0.13 for GGUF inference with native tool calling. OP-SQLite for vector/FTS5/history. Hermes runtime — no eval() or Function(). No comments in code. No Co-Authored-By in commits. Agent loop: rounds 1–2 tools enabled, round 3 forces answer. Models are user-imported GGUF files (Qwen 1.5B–3B)."
+}

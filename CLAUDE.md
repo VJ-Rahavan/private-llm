@@ -1,0 +1,48 @@
+# Offline AI (Private Pilot)
+
+Offline-first React Native AI productivity assistant. All inference runs on-device via llama.rn (GGUF models). No cloud calls at runtime.
+
+## Stack
+
+- React Native 0.89 (New Architecture) + TypeScript 6
+- llama.rn 0.13 — GGUF chat and embedding inference with native tool calling
+- OP-SQLite — vector store, keyword search (FTS5), chat history
+- react-native-rag — document splitting, vector store adapter
+- iOS: Xcode + CocoaPods | Android: SDK 36, NDK 29, JDK 17
+
+## Commands
+
+```sh
+npm ci                    # install (runs patch-package postinstall)
+npm run typecheck         # tsc --noEmit
+npm test -- --runInBand   # jest
+npm run lint              # eslint
+cd ios && pod install     # iOS native deps
+npm run ios               # run iOS
+npm run android           # run Android
+```
+
+## Architecture
+
+```
+App.tsx              UI shell — tabs, chat composer, message list
+src/agent.ts         Agent loop — multi-round tool calling via llama.rn
+src/tools.ts         Tool definitions + executors (search, datetime, calculate)
+src/history.ts       Persistent chat history (OP-SQLite)
+src/store.ts         Document splitting, vector store, legacy migration
+src/hybrid.ts        Hybrid retrieval — vector + FTS5 + RRF + MMR
+src/ranking.ts       Pure scoring: cosine similarity, RRF, term coverage, MMR
+src/embeddings.ts    LlamaEmbeddings adapter for GGUF embedding models
+src/database.ts      Low-level SQLite helpers
+src/local.ts         File picker, model import, llama.rn lifecycle
+src/rag.ts           Passage type and citation formatting
+```
+
+## Conventions
+
+- No comments in code. Name things so comments aren't needed. Commit messages carry the reasoning.
+- No Co-Authored-By or AI attribution in commits.
+- Hermes runtime — no `eval()` or `Function()` with string args.
+- Tool definitions use OpenAI-compatible schema format for llama.rn interop.
+- Agent loop: rounds 1–2 have tools enabled, round 3 forces an answer. No streaming during tool rounds.
+- Models are user-imported GGUF files, not bundled. Target: Qwen 1.5B–3B Instruct.
