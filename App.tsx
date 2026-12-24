@@ -19,7 +19,9 @@ import {
   importModel,
   ModelKind,
   paths,
+  recoverInterruptedImports,
 } from './src/local';
+import { describeError } from './src/modelErrors';
 import { runAgent, type ToolUse } from './src/agent';
 import {
   initHistory,
@@ -143,7 +145,7 @@ function Workspace() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Passage[] | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const lock = useRef(false);
+  const lock = useRef(true);
 
   async function refresh() {
     const [chat, embedding, index] = await Promise.all([
@@ -155,8 +157,16 @@ function Workspace() {
     setCount(index);
   }
   useEffect(() => {
+    const recovered = recoverInterruptedImports()
+      .then(async notices => {
+        if (notices.length) setNotice(notices.join('\n'));
+        await refresh();
+      })
+      .finally(() => {
+        lock.current = false;
+      });
     Promise.all([
-      refresh(),
+      recovered,
       initHistory().then(() => loadMessages()),
       initTasks(),
       initInsights().then(() => shouldShowBriefing()),
@@ -166,7 +176,7 @@ function Workspace() {
         if (msgs.length) setMessages(msgs);
         if (briefingDue) setShowBriefing(true);
       })
-      .catch(e => setNotice(String(e)));
+      .catch(e => setNotice(describeError(e)));
   }, []);
 
   async function run(label: string, task: () => Promise<void>) {
@@ -177,9 +187,9 @@ function Workspace() {
     try {
       await task();
     } catch (e) {
-      if (!cancelled(e)) setNotice(e instanceof Error ? e.message : String(e));
+      if (!cancelled(e)) setNotice(describeError(e));
     } finally {
-      await refresh().catch(e => setNotice(String(e)));
+      await refresh().catch(e => setNotice(describeError(e)));
       lock.current = false;
       setBusy('');
     }

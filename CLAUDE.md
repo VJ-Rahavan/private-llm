@@ -37,7 +37,8 @@ src/hybrid.ts        Hybrid retrieval — vector + FTS5 + RRF + MMR
 src/ranking.ts       Pure scoring: cosine similarity, RRF, term coverage, MMR
 src/embeddings.ts    LlamaEmbeddings adapter for GGUF embedding models
 src/database.ts      Low-level SQLite helpers
-src/local.ts         File picker, model import, llama.rn lifecycle
+src/local.ts         File picker, verified model import, crash recovery, llama.rn lifecycle
+src/modelErrors.ts   GGUF header checks and user-facing error messages
 src/rag.ts           Passage type and citation formatting
 ```
 

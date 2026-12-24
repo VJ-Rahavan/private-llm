@@ -5,7 +5,7 @@ import {
 } from 'react-native-rag';
 import { LlamaEmbeddings } from './embeddings';
 import { databaseName, countVectors } from './database';
-import { cancelled, paths, selectFile } from './local';
+import { cancelled, paths, removeIfPresent, selectFile } from './local';
 import { type Passage } from './rag';
 import { ensureKeywordIndex, hybridSearch } from './hybrid';
 
@@ -83,6 +83,7 @@ export async function indexDocument(): Promise<number> {
     return await withStore(async store => {
       const documentId = Date.now().toString();
       const added: string[] = [];
+      await RNFS.writeFile(paths.pendingDocument, documentId, 'utf8');
       try {
         for (let i = 0; i < chunks.length; i++) {
           added.push(
@@ -95,8 +96,10 @@ export async function indexDocument(): Promise<number> {
       } catch (error) {
         const ids = new Set(added);
         await store.delete({ predicate: p => ids.has(p.id) });
+        await removeIfPresent(paths.pendingDocument);
         throw error;
       }
+      await removeIfPresent(paths.pendingDocument);
       return added.length;
     });
   } finally {

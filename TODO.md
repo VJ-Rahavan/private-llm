@@ -13,7 +13,7 @@
 - [ ] Conversation management — multiple threads, rename, delete
 - [ ] Streaming token output during final answer round
 - [ ] Model download progress and management UI
-- [ ] Error recovery — handle model OOM, corrupted GGUF, interrupted imports
+- [x] Error recovery — handle model OOM, corrupted GGUF, interrupted imports
 
 ## P1: Productivity Intelligence
 

@@ -57,7 +57,7 @@ Use `npm start` to start Metro separately if needed. For an offline installation
 ## Model setup
 
 1. Download a chat GGUF and an embedding GGUF onto the device. Examples include [Qwen2.5 1.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and [Nomic Embed Text v1.5 GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF). Check each model's license and choose a quantization that fits device memory.
-2. Open **Models & documents**, then import each file in its corresponding card. Import copies the file into app storage, so allow space for temporary copies.
+2. Open **Models & documents**, then import each file in its corresponding card. Import copies the file into app storage, so allow space for a temporary copy. Each model is test-loaded before it replaces the current one, and interrupted imports are finished or cleaned up at the next launch.
 3. Add a UTF-8 TXT, Markdown or CSV file under 2 MB. Repeat to add more documents.
 4. Open **Chat** and ask a question about the document. Chat works without an embedding model when the library is empty.
 
