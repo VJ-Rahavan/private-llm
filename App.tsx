@@ -300,7 +300,9 @@ function Workspace() {
   function addDocument() {
     run('Indexing document', async () => {
       const n = await indexDocument();
-      setNotice(`Added ${n} passages to the library.`);
+      setNotice(
+        `Added ${n} ${n === 1 ? 'passage' : 'passages'} to the library.`,
+      );
     });
   }
 
@@ -558,7 +560,9 @@ function Workspace() {
           </View>
           <View style={styles.flex}>
             <Text style={styles.brand}>Offline AI</Text>
-            <Text style={styles.sub}>On-device workspace</Text>
+            <Text style={styles.sub} numberOfLines={1}>
+              On-device workspace
+            </Text>
           </View>
           {!!messages.length && (
             <Pressable

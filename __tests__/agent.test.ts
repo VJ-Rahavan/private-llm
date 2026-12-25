@@ -3,13 +3,16 @@ import { openModel } from '../src/local';
 import { executeTool } from '../src/tools';
 
 jest.mock('../src/local', () => ({ openModel: jest.fn() }));
-jest.mock('../src/store', () => ({ libraryCount: async () => 0 }));
+jest.mock('../src/store', () => ({
+  listDocumentSources: async () => mockDocuments,
+}));
 jest.mock('../src/tasks', () => ({ listTasks: async () => [] }));
-jest.mock('../src/notes', () => ({ noteCount: async () => 0 }));
 jest.mock('../src/tools', () => ({
   toolDefinitions: [{ type: 'function', function: { name: 'list_tasks' } }],
   executeTool: jest.fn(async () => ({ content: 'No tasks' })),
 }));
+
+let mockDocuments: { name: string; count: number }[] = [];
 
 type Round = { tokens: object[]; result: object };
 
@@ -19,7 +22,7 @@ const toolCall = {
 };
 const release = jest.fn(async () => {});
 
-function setup(rounds: Round[]) {
+function setup(rounds: Round[], question = 'Finish my tasks') {
   const completion = jest.fn(
     async (_params: object, onToken: (token: object) => void) => {
       const round = rounds.shift()!;
@@ -29,14 +32,17 @@ function setup(rounds: Round[]) {
   );
   (openModel as jest.Mock).mockResolvedValue({ completion, release });
   const events: string[] = [];
-  const answer = runAgent([{ role: 'user', content: 'Hi' }], {
+  const answer = runAgent([{ role: 'user', content: question }], {
     onText: text => events.push(`text:${text}`),
     onStatus: label => events.push(`status:${label}`),
   });
   return { answer, completion, events };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockDocuments = [];
+});
 
 test('streams an answer given while tools are available', async () => {
   const { answer, events } = setup([
@@ -100,4 +106,36 @@ test('streams the forced final round without tools', async () => {
   expect(events.filter(event => event.startsWith('text:'))).toEqual([
     'text:Done',
   ]);
+});
+
+test('looks up documents before the model runs, without offering tools', async () => {
+  mockDocuments = [{ name: 'garden.md', count: 1 }];
+  (executeTool as jest.Mock).mockResolvedValueOnce({
+    content: 'x'.repeat(9000),
+    passages: [{ id: '1', source: 'garden.md · 1', text: 'Plant in May' }],
+  });
+  const { answer, completion } = setup(
+    [{ tokens: [], result: { content: 'In May [1]' } }],
+    'What do my documents say about tomatoes?',
+  );
+  expect(await answer).toMatchObject({
+    text: 'In May [1]',
+    sources: [{ source: 'garden.md · 1', text: 'Plant in May' }],
+    toolUses: [{ name: 'search_documents' }],
+  });
+  const params = completion.mock.calls[0][0] as any;
+  expect(params).not.toHaveProperty('tools');
+  const lookup = params.messages[params.messages.length - 1];
+  expect(lookup.role).toBe('tool');
+  expect(lookup.content.length).toBeLessThan(5100);
+});
+
+test('answers small talk without tools', async () => {
+  const { answer, completion } = setup(
+    [{ tokens: [], result: { content: 'Hello' } }],
+    'Hi there',
+  );
+  await answer;
+  expect(completion.mock.calls[0][0]).not.toHaveProperty('tools');
+  expect(executeTool).not.toHaveBeenCalled();
 });

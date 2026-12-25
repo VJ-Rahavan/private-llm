@@ -72,8 +72,7 @@ export async function dismissSetup(): Promise<void> {
 export function buildBriefingPrompt(): string {
   return (
     'Give me a daily briefing. ' +
-    "Use get_current_datetime to know today's date. " +
-    'Use list_tasks to review my pending and in-progress tasks. ' +
+    'Review my pending and in-progress tasks. ' +
     'Summarize what I have on my plate, highlight anything due soon, ' +
     'and suggest a focus for today. Keep it concise and actionable.'
   );
@@ -81,10 +80,8 @@ export function buildBriefingPrompt(): string {
 
 export function buildPlanningPrompt(): string {
   return (
-    'Help me plan my day. ' +
-    "Use get_current_datetime for today's date. " +
-    'Use list_tasks to get all my pending and in-progress tasks. ' +
-    'Create a prioritized plan for today: ' +
+    'Help me plan my day around my open tasks. ' +
+    'Give me a prioritized plan for today: ' +
     '1) List the top 3 things I should focus on, based on priority and due dates. ' +
     '2) Flag any overdue or due-today tasks as urgent. ' +
     '3) Suggest which tasks to defer if I have too many. ' +

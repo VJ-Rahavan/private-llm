@@ -1,8 +1,8 @@
 import type { TokenData } from 'llama.rn';
 import { openModel } from './local';
-import { libraryCount } from './store';
+import { planLookups, relevantTools } from './routing';
+import { listDocumentSources } from './store';
 import { listTasks } from './tasks';
-import { noteCount } from './notes';
 import { agendaFor, planDay } from './planner';
 import {
   toolDefinitions,
@@ -13,6 +13,9 @@ import {
 
 const MAX_ROUNDS = 3;
 const MAX_TOKENS = 1024;
+const TEMPERATURE = 0.3;
+const RECENT_QUESTIONS = 2;
+const MAX_TOOL_RESULT = 5000;
 
 export type { ToolUse };
 
@@ -26,6 +29,12 @@ export type AgentCallbacks = {
   onText: (textSoFar: string) => void;
   onStatus: (label: string) => void;
 };
+
+function shorten(text: string): string {
+  return text.length > MAX_TOOL_RESULT
+    ? `${text.slice(0, MAX_TOOL_RESULT)}\n[The rest was left out to fit.]`
+    : text;
+}
 
 function streamAnswer(callbacks: AgentCallbacks) {
   let shown = '';
@@ -44,45 +53,82 @@ function streamAnswer(callbacks: AgentCallbacks) {
   };
 }
 
-const docOnlyTools = new Set([
-  'search_documents',
-  'list_documents',
-  'get_document',
-]);
+const toolGuidance: Record<string, string> = {
+  search_documents:
+    'Use search_documents when the user asks about their documents. ',
+  create_task:
+    'Use create_task when the user wants to be reminded of, plan, or track something. ',
+  save_note: 'Use save_note when the user wants to keep a thought or idea. ',
+};
 
 export async function runAgent(
   history: { role: string; content: string }[],
   callbacks: AgentCallbacks,
 ): Promise<AgentResult> {
-  const [docCount, tasks, notes] = await Promise.all([
-    libraryCount(),
+  const [documents, tasks] = await Promise.all([
+    listDocumentSources(),
     listTasks(),
-    noteCount(),
   ]);
   const now = new Date();
-  const hasDocTools = docCount > 0;
-  const tools: ToolDefinition[] = hasDocTools
-    ? toolDefinitions
-    : toolDefinitions.filter(t => !docOnlyTools.has(t.function.name));
+  const questions = history
+    .filter(message => message.role === 'user')
+    .slice(-RECENT_QUESTIONS)
+    .map(message => message.content);
+  const lookups = planLookups(
+    questions[questions.length - 1] ?? '',
+    documents.map(document => document.name),
+  );
+  const offered = relevantTools(questions, lookups, documents.length > 0);
+  const tools: ToolDefinition[] = toolDefinitions.filter(tool =>
+    offered.has(tool.function.name),
+  );
 
   const system =
     "You are a helpful assistant running locally on the user's device. " +
-    'Use the provided tools when they would help answer the question. ' +
-    (hasDocTools
-      ? 'Use search_documents when the user asks about their documents. Use get_document to retrieve a full document for summarization. '
-      : '') +
-    'Use create_task when the user wants to remember, plan, or track something. ' +
-    'Use save_note to capture quick thoughts, ideas, or information the user mentions. ' +
-    (notes > 0
-      ? `The user has ${notes} saved note${notes === 1 ? '' : 's'}. `
+    Object.entries(toolGuidance)
+      .filter(([name]) => offered.has(name))
+      .map(([, guidance]) => guidance)
+      .join('') +
+    (lookups.length
+      ? "The user's saved information has already been looked up for you. Answer from those results, and say so if they do not contain the answer. "
       : '') +
     'Cite retrieved passages using [1], [2], etc. ' +
-    'If the tools do not help, answer from your own knowledge. ' +
     agendaFor(planDay(tasks, [], now), now);
 
   const exchange: Record<string, unknown>[] = [];
   const toolUses: ToolUse[] = [];
   const sources: { source: string; text: string }[] = [];
+
+  async function callTool(name: string, rawArgs: string, id: string) {
+    callbacks.onStatus(`Using ${name.replace(/_/g, ' ')}`);
+    const result = await executeTool(name, rawArgs);
+    let args: Record<string, unknown> = {};
+    try {
+      args = JSON.parse(rawArgs);
+    } catch {}
+    toolUses.push({ name, args, result: result.content });
+    sources.push(
+      ...(result.passages ?? []).map(({ source, text }) => ({ source, text })),
+    );
+    exchange.push({
+      role: 'tool',
+      content: shorten(result.content),
+      tool_call_id: id,
+    });
+  }
+
+  for (const [i, { name, args }] of lookups.entries()) {
+    const id = `lookup-${i + 1}`;
+    const rawArgs = JSON.stringify(args);
+    exchange.push({
+      role: 'assistant',
+      content: '',
+      tool_calls: [
+        { type: 'function', id, function: { name, arguments: rawArgs } },
+      ],
+    });
+    await callTool(name, rawArgs, id);
+  }
 
   const context = await openModel('chat');
   try {
@@ -104,7 +150,7 @@ export async function runAgent(
           {
             messages,
             n_predict: MAX_TOKENS,
-            temperature: 0.7,
+            temperature: TEMPERATURE,
             tools,
             tool_choice: 'auto',
           },
@@ -127,34 +173,11 @@ export async function runAgent(
         });
 
         for (const call of result.tool_calls) {
-          const name: string = call.function.name;
-          const rawArgs: string = call.function.arguments ?? '{}';
-
-          callbacks.onStatus(`Using ${name.replace(/_/g, ' ')}`);
-
-          const toolResult = await executeTool(name, rawArgs);
-
-          let parsed: Record<string, unknown> = {};
-          try {
-            parsed = JSON.parse(rawArgs);
-          } catch {}
-
-          toolUses.push({ name, args: parsed, result: toolResult.content });
-
-          if (toolResult.passages) {
-            sources.push(
-              ...toolResult.passages.map(p => ({
-                source: p.source,
-                text: p.text,
-              })),
-            );
-          }
-
-          exchange.push({
-            role: 'tool',
-            content: toolResult.content,
-            tool_call_id: call.id,
-          });
+          await callTool(
+            call.function.name,
+            call.function.arguments ?? '{}',
+            call.id,
+          );
         }
       } else {
         callbacks.onStatus('Generating answer');
@@ -163,7 +186,7 @@ export async function runAgent(
           {
             messages,
             n_predict: MAX_TOKENS,
-            temperature: 0.7,
+            temperature: TEMPERATURE,
           },
           answer.receive,
         );

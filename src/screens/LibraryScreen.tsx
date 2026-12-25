@@ -94,7 +94,8 @@ export function LibraryScreen({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Document library</Text>
         <Text style={styles.sub}>
-          {count} indexed passages · TXT, Markdown, CSV
+          {count} indexed {count === 1 ? 'passage' : 'passages'} · TXT,
+          Markdown, CSV
         </Text>
         <Action
           secondary
@@ -105,7 +106,9 @@ export function LibraryScreen({
         {documents.map(({ name, count: passages }) => (
           <View key={name} style={styles.searchResult}>
             <Text style={styles.conversationTitle}>{name}</Text>
-            <Text style={styles.sub}>{passages} passages</Text>
+            <Text style={styles.sub}>
+              {passages} {passages === 1 ? 'passage' : 'passages'}
+            </Text>
             <View style={styles.cardActions}>
               <Action
                 label="Open"
