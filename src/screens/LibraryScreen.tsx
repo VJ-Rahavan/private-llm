@@ -52,8 +52,8 @@ export function LibraryScreen({
       <Text style={styles.eyebrow}>DEVICE STORAGE</Text>
       <Text style={styles.pageTitle}>Models & documents</Text>
       <Text style={styles.heroBody}>
-        Import GGUF files from your device. Models and document passages are
-        stored in the app’s local files.
+        Download a starter model or import your own GGUF file. Chats and
+        documents are processed and stored on this device.
       </Text>
       {(['chat', 'embedding'] as const).map(kind => (
         <View key={kind} style={styles.card}>
@@ -68,9 +68,7 @@ export function LibraryScreen({
           <Text style={styles.sub}>{describeInstalled(models[kind])}</Text>
           {models[kind]?.name !== starterModels[kind].fileName && (
             <Action
-              label={`Download ${starterModels[kind].label} (${formatBytes(
-                starterModels[kind].size,
-              )})`}
+              label={`Download ${starterModels[kind].label}`}
               disabled={busy}
               onPress={() => onDownloadModel(kind)}
             />
