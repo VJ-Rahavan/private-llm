@@ -10,15 +10,19 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import RNFS from 'react-native-fs';
 import {
+  cancelDownload,
   cancelled,
+  downloadModel,
   importModel,
-  ModelKind,
-  paths,
+  installedModel,
+  removeModel,
+  type InstalledModel,
+  type ModelKind,
   recoverInterruptedImports,
 } from './src/local';
-import { describeError } from './src/modelErrors';
+import { starterModels } from './src/catalog';
+import { describeError, formatBytes } from './src/modelErrors';
 import { runAgent } from './src/agent';
 import {
   createConversation,
@@ -41,6 +45,7 @@ import {
 import { initNotes } from './src/notes';
 import { indexDocument, libraryCount, findPassages } from './src/store';
 import type { Passage } from './src/rag';
+import { Action } from './src/components';
 import { ChatScreen } from './src/screens/ChatScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
@@ -60,7 +65,10 @@ function Workspace() {
   const [tab, setTab] = useState<Tab>('chat');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
-  const [models, setModels] = useState({ chat: false, embedding: false });
+  const [models, setModels] = useState<
+    Record<ModelKind, InstalledModel | null>
+  >({ chat: null, embedding: null });
+  const [downloading, setDownloading] = useState(false);
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
@@ -73,8 +81,8 @@ function Workspace() {
 
   async function refresh() {
     const [chat, embedding, index] = await Promise.all([
-      RNFS.exists(paths.chat),
-      RNFS.exists(paths.embedding),
+      installedModel('chat'),
+      installedModel('embedding'),
       libraryCount(),
     ]);
     setModels({ chat, embedding });
@@ -124,13 +132,73 @@ function Workspace() {
     }
   }
 
-  function load(kind: ModelKind) {
-    const start = () =>
+  function importFile(kind: ModelKind) {
+    confirmReplacement(kind, () =>
       run('Importing model', async () => {
         const name = await importModel(kind);
         setNotice(`Imported ${name}.`);
+      }),
+    );
+  }
+
+  function download(kind: ModelKind) {
+    const { label, size, license } = starterModels[kind];
+    const start = () =>
+      run('Starting download', async () => {
+        setDownloading(true);
+        try {
+          await downloadModel(
+            kind,
+            fraction =>
+              setBusy(
+                `Downloading ${label}, ${Math.floor(
+                  fraction * 100,
+                )}% of ${formatBytes(size)}`,
+              ),
+            () => {
+              setDownloading(false);
+              setBusy('Checking the model');
+            },
+          );
+          setNotice(`${label} is ready.`);
+        } finally {
+          setDownloading(false);
+        }
       });
-    if (kind === 'embedding' && models.embedding && count > 0) {
+    Alert.alert(
+      `Download ${label}?`,
+      `This downloads ${formatBytes(
+        size,
+      )} from huggingface.co (${license} licence). Wi-Fi is recommended. Keep the app open until it finishes.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Download',
+          onPress: () => confirmReplacement(kind, start),
+        },
+      ],
+    );
+  }
+
+  function confirmRemoval(kind: ModelKind) {
+    Alert.alert(
+      `Remove ${kind} model?`,
+      kind === 'chat'
+        ? 'You will need another chat model to get answers.'
+        : 'Your documents stay in the library, but you will need an embedding model to add or search them.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => run('Removing model', () => removeModel(kind)),
+        },
+      ],
+    );
+  }
+
+  function confirmReplacement(kind: ModelKind, start: () => void) {
+    if (kind === 'embedding' && count > 0) {
       Alert.alert(
         'Replace embedding model?',
         'Replacing it clears the current document index. Add your documents again afterward.',
@@ -322,7 +390,10 @@ function Workspace() {
         {!!busy && (
           <View style={styles.busy}>
             <ActivityIndicator color={palette.accent} />
-            <Text style={styles.sub}>{busy}…</Text>
+            <Text style={[styles.sub, styles.flex]}>{busy}…</Text>
+            {downloading && (
+              <Action label="Cancel" secondary onPress={cancelDownload} />
+            )}
           </View>
         )}
         {tab === 'chat' ? (
@@ -330,7 +401,7 @@ function Workspace() {
             messages={messages}
             draft={draft}
             busy={!!busy}
-            chatReady={models.chat}
+            chatReady={!!models.chat}
             hasDocuments={count > 0}
             showBriefing={showBriefing}
             onDraft={setDraft}
@@ -354,7 +425,9 @@ function Workspace() {
             busy={!!busy}
             searchQuery={searchQuery}
             searchResults={searchResults}
-            onLoadModel={load}
+            onImportModel={importFile}
+            onDownloadModel={download}
+            onRemoveModel={confirmRemoval}
             onAddDocument={addDocument}
             onSearchQuery={query => {
               setSearchQuery(query);

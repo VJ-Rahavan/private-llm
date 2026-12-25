@@ -8,9 +8,9 @@ A native React Native workspace for local GGUF chat and retrieval-augmented gene
 - Import a separate GGUF embedding model to index TXT, Markdown and CSV files.
 - React Native RAG splits documents into overlapping passages. OP-SQLite stores their embeddings and text locally.
 - Retrieval combines vector similarity and SQLite FTS5 keyword search. Reciprocal rank fusion and maximal marginal relevance rank the passages. Tap a retrieved passage under an answer to inspect its text.
-- Chat history lives in memory for the current app session. Models and the document index persist across restarts.
+- Chats, tasks, notes, models and the document index persist on the device across restarts.
 
-The app does not download models or call a hosted inference service. Obtain compatible model files separately and import them through **Models & documents**. Initial development dependency installation requires internet access. An installed release build can run offline after model import. Debug builds normally need Metro.
+The app never calls a hosted inference service. Its only network use is downloading a starter model from huggingface.co after you confirm it. You can avoid that entirely by importing your own GGUF files. Initial development dependency installation requires internet access. An installed release build can run offline once models are installed. Debug builds normally need Metro.
 
 ## Development
 
@@ -56,8 +56,8 @@ Use `npm start` to start Metro separately if needed. For an offline installation
 
 ## Model setup
 
-1. Download a chat GGUF and an embedding GGUF onto the device. Examples include [Qwen2.5 1.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and [Nomic Embed Text v1.5 GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF). Check each model's license and choose a quantization that fits device memory.
-2. Open **Models & documents**, then import each file in its corresponding card. Import copies the file into app storage, so allow space for a temporary copy. Each model is test-loaded before it replaces the current one, and interrupted imports are finished or cleaned up at the next launch.
+1. Open **Models & documents** and download the starter chat and embedding models, or copy your own chat and embedding GGUF files onto the device. The starters come from [Qwen2.5 1.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and [Nomic Embed Text v1.5 GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF). If you bring your own, check the license and choose a quantization that fits device memory.
+2. To use your own files, import each one in its corresponding card. Import copies the file into app storage, so allow space for a temporary copy. Each model is test-loaded before it replaces the current one, and interrupted imports are finished or cleaned up at the next launch.
 3. Add a UTF-8 TXT, Markdown or CSV file under 2 MB. Repeat to add more documents.
 4. Open **Chat** and ask a question about the document. Chat works without an embedding model when the library is empty.
 
@@ -76,6 +76,6 @@ Nomic files whose names contain “nomic” receive the model's query and docume
 
 The previous JSON index is migrated into SQLite on first use with the same embedding model. Replacing that model clears the index. Keyword search falls back to vector search if FTS5 initialization fails.
 
-Private Mind uses ExecuTorch for inference. This app retains its GGUF models and llama.rn runtime. PDF extraction and model downloads remain outside the current implementation.
+Private Mind uses ExecuTorch for inference. This app retains its GGUF models and llama.rn runtime. PDF extraction remains outside the current implementation.
 
 # private-llm

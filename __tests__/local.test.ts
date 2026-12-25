@@ -1,16 +1,25 @@
 import { initLlama } from 'llama.rn';
 import { clearVectorData, deleteDocumentVectors } from '../src/database';
+import { starterModels } from '../src/catalog';
 import {
+  cancelDownload,
+  cancelled,
+  downloadModel,
   importModel,
+  installedModel,
   openModel,
   paths,
   recoverInterruptedImports,
+  removeModel,
 } from '../src/local';
 
 const mockFiles = new Map<string, string>();
+const mockSizes = new Map<string, number>();
 let mockFreeSpace = 1e12;
 let mockPickedName = 'new.gguf';
 let mockPickedContent = '';
+let mockDownload: (options: any) => Promise<{ statusCode: number }>;
+const mockStop = jest.fn();
 
 jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/docs',
@@ -24,9 +33,15 @@ jest.mock('react-native-fs', () => ({
     mockFiles.set(to, mockFiles.get(from)!);
     mockFiles.delete(from);
   },
-  stat: async (p: string) => ({ size: mockFiles.get(p)!.length }),
-  read: async (p: string, length: number) =>
-    mockFiles.get(p)!.slice(0, length),
+  stat: async (p: string) => ({
+    size: mockSizes.get(p) ?? mockFiles.get(p)!.length,
+  }),
+  downloadFile: (options: any) => ({
+    jobId: 7,
+    promise: mockDownload(options),
+  }),
+  stopDownload: (id: number) => mockStop(id),
+  read: async (p: string, length: number) => mockFiles.get(p)!.slice(0, length),
   readFile: async (p: string) => {
     if (!mockFiles.has(p)) throw new Error('ENOENT');
     return mockFiles.get(p)!;
@@ -38,6 +53,7 @@ jest.mock('react-native-fs', () => ({
 }));
 jest.mock('@react-native-documents/picker', () => ({
   types: {},
+  isErrorWithCode: () => false,
   errorCodes: {},
   pick: async () => [{ name: mockPickedName, uri: 'content://x', size: 100 }],
   keepLocalCopy: jest.fn(async () => {
@@ -58,6 +74,7 @@ const release = jest.fn(async () => {});
 beforeEach(() => {
   jest.clearAllMocks();
   mockFiles.clear();
+  mockSizes.clear();
   mockFreeSpace = 1e12;
   mockPickedName = 'new.gguf';
   mockPickedContent = valid + 'new';
@@ -72,7 +89,18 @@ test('installs a model only after it loads, leaving no temporary files', async (
   });
   await expect(importModel('chat')).resolves.toBe('new.gguf');
   expect(release).toHaveBeenCalledTimes(1);
-  expect([...mockFiles]).toEqual([[paths.chat, valid + 'new']]);
+  expect(new Map(mockFiles)).toEqual(
+    new Map([
+      [paths.chat, valid + 'new'],
+      [paths.chatMeta, 'new.gguf'],
+    ]),
+  );
+  await expect(installedModel('chat')).resolves.toEqual({
+    name: 'new.gguf',
+    size: 27,
+  });
+  await removeModel('chat');
+  expect(mockFiles.size).toBe(0);
 });
 
 test.each(['corrupt header', 'failed load'])(
@@ -142,4 +170,83 @@ test('does nothing after a clean shutdown', async () => {
   mockFiles.set(paths.chat, valid);
   await expect(recoverInterruptedImports()).resolves.toEqual([]);
   expect(mockFiles.size).toBe(1);
+});
+
+const downloadPath = `${paths.chat}.download`;
+
+test('downloads, checks and installs the starter model', async () => {
+  const { size, fileName, url } = starterModels.chat;
+  mockDownload = async options => {
+    expect(options.fromUrl).toBe(url);
+    options.progress({ bytesWritten: size / 2 });
+    mockFiles.set(options.toFile, valid);
+    mockSizes.set(options.toFile, size);
+    return { statusCode: 200 };
+  };
+  const progress = jest.fn();
+  const verifying = jest.fn();
+  await expect(downloadModel('chat', progress, verifying)).resolves.toBe(
+    fileName,
+  );
+  expect(progress).toHaveBeenCalledWith(0.5);
+  expect(verifying).toHaveBeenCalled();
+  expect(mockFiles.get(paths.chat)).toBe(valid);
+  expect(mockFiles.has(downloadPath)).toBe(false);
+});
+
+test.each([
+  ['server error', 404, 'server returned an error (404)'],
+  ['truncated file', 200, 'incomplete'],
+])('keeps the current model after a %s', async (_name, statusCode, message) => {
+  mockFiles.set(paths.chat, valid + 'old');
+  mockDownload = async options => {
+    mockFiles.set(options.toFile, valid);
+    return { statusCode };
+  };
+  await expect(
+    downloadModel(
+      'chat',
+      () => {},
+      () => {},
+    ),
+  ).rejects.toThrow(message);
+  expect([...mockFiles]).toEqual([[paths.chat, valid + 'old']]);
+});
+
+test('cancels a download whose native promise never settles', async () => {
+  mockDownload = options => {
+    mockFiles.set(options.toFile, 'part');
+    setTimeout(cancelDownload, 0);
+    return new Promise(() => {});
+  };
+  const error = await downloadModel(
+    'chat',
+    () => {},
+    () => {},
+  ).catch(e => e);
+  expect(cancelled(error)).toBe(true);
+  expect(mockStop).toHaveBeenCalledWith(7);
+  expect(mockFiles.size).toBe(0);
+});
+
+test('reports a lost connection that iOS leaves pending', async () => {
+  mockDownload = options => {
+    setTimeout(options.resumable, 0);
+    return new Promise(() => {});
+  };
+  await expect(
+    downloadModel(
+      'chat',
+      () => {},
+      () => {},
+    ),
+  ).rejects.toThrow('interrupted');
+});
+
+test('cleans up a download interrupted by the app closing', async () => {
+  mockFiles.set(downloadPath, 'part');
+  await expect(recoverInterruptedImports()).resolves.toEqual([
+    expect.stringContaining('download was interrupted'),
+  ]);
+  expect(mockFiles.size).toBe(0);
 });

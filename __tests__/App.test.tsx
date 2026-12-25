@@ -10,9 +10,8 @@ jest.mock('react-native-safe-area-context', () => {
   const { View } = require('react-native');
   return { SafeAreaProvider: View, SafeAreaView: View };
 });
-jest.mock('react-native-fs', () => ({ exists: async () => true }));
 jest.mock('../src/local', () => ({
-  paths: {},
+  installedModel: async () => ({ name: 'model.gguf', size: 1 }),
   cancelled: () => false,
   recoverInterruptedImports: async () => [],
 }));

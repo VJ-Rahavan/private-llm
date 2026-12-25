@@ -1,9 +1,17 @@
 import React from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { Action } from '../components';
-import type { ModelKind } from '../local';
+import { starterModels } from '../catalog';
+import type { InstalledModel, ModelKind } from '../local';
+import { formatBytes } from '../modelErrors';
 import type { Passage } from '../rag';
 import { useTheme } from '../theme';
+
+function describeInstalled(model: InstalledModel | null) {
+  return model
+    ? `Installed: ${model.name} · ${formatBytes(model.size)}`
+    : 'Not installed';
+}
 
 export function LibraryScreen({
   models,
@@ -11,18 +19,22 @@ export function LibraryScreen({
   busy,
   searchQuery,
   searchResults,
-  onLoadModel,
+  onImportModel,
+  onDownloadModel,
+  onRemoveModel,
   onAddDocument,
   onSearchQuery,
   onSearch,
   onOpenChat,
 }: {
-  models: Record<ModelKind, boolean>;
+  models: Record<ModelKind, InstalledModel | null>;
   count: number;
   busy: boolean;
   searchQuery: string;
   searchResults: Passage[] | null;
-  onLoadModel: (kind: ModelKind) => void;
+  onImportModel: (kind: ModelKind) => void;
+  onDownloadModel: (kind: ModelKind) => void;
+  onRemoveModel: (kind: ModelKind) => void;
   onAddDocument: () => void;
   onSearchQuery: (query: string) => void;
   onSearch: () => void;
@@ -43,17 +55,36 @@ export function LibraryScreen({
             {kind === 'chat' ? 'Chat model' : 'Embedding model'}
           </Text>
           <Text style={styles.sub}>
-            {models[kind] ? 'Installed' : 'Not installed'} ·{' '}
             {kind === 'chat'
               ? 'Generates answers'
               : 'Indexes and searches documents'}
           </Text>
-          <Action
-            secondary
-            label={models[kind] ? 'Replace GGUF' : 'Import GGUF'}
-            disabled={busy}
-            onPress={() => onLoadModel(kind)}
-          />
+          <Text style={styles.sub}>{describeInstalled(models[kind])}</Text>
+          {models[kind]?.name !== starterModels[kind].fileName && (
+            <Action
+              label={`Download ${starterModels[kind].label} (${formatBytes(
+                starterModels[kind].size,
+              )})`}
+              disabled={busy}
+              onPress={() => onDownloadModel(kind)}
+            />
+          )}
+          <View style={styles.cardActions}>
+            <Action
+              secondary
+              label={models[kind] ? 'Replace from file' : 'Import GGUF file'}
+              disabled={busy}
+              onPress={() => onImportModel(kind)}
+            />
+            {models[kind] && (
+              <Action
+                secondary
+                label="Remove"
+                disabled={busy}
+                onPress={() => onRemoveModel(kind)}
+              />
+            )}
+          </View>
         </View>
       ))}
       <View style={styles.card}>

@@ -1,6 +1,6 @@
 # Private Pilot — Todo Plan
 
-## P0: Core Foundation (In Progress)
+## P0: Core Foundation (Done)
 
 - [x] Chat with on-device GGUF models via llama.rn
 - [x] Document import, splitting, and vector store (OP-SQLite)
@@ -12,7 +12,7 @@
 - [x] Daily insights and briefing prompts
 - [x] Conversation management — multiple threads, rename, delete
 - [x] Streaming token output for answers in every agent round
-- [ ] Model download progress and management UI
+- [x] Model download progress and management UI
 - [x] Error recovery — handle model OOM, corrupted GGUF, interrupted imports
 
 ## P1: Productivity Intelligence
@@ -32,7 +32,7 @@
 - [ ] Personal recommendations — suggest actions based on usage patterns
 - [ ] Widget support — iOS and Android home screen widgets for quick capture
 - [ ] Share sheet integration — capture from other apps into notes/documents
-- [ ] Dark mode and theming
+- [x] Dark mode and theming
 - [ ] Onboarding flow — guided model download and first document import
 - [ ] Export — markdown, PDF, or plain text export for notes and documents
 - [ ] Biometric lock — Face ID / fingerprint to protect private data

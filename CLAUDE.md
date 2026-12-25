@@ -25,7 +25,7 @@ npm run android           # run Android
 ## Architecture
 
 ```
-App.tsx              UI shell — tabs, chat composer, message list, chat history
+App.tsx              App state and tab navigation
 src/agent.ts         Agent loop — multi-round tool calling via llama.rn
 src/tools.ts         Tool definitions + executors (search, tasks, docs, datetime, calculate)
 src/tasks.ts         Task CRUD — SQLite-backed to-do management
@@ -38,6 +38,9 @@ src/ranking.ts       Pure scoring: cosine similarity, RRF, term coverage, MMR
 src/embeddings.ts    LlamaEmbeddings adapter for GGUF embedding models
 src/database.ts      Low-level SQLite helpers
 src/local.ts         File picker, verified model import, crash recovery, llama.rn lifecycle
+src/catalog.ts       Starter models with pinned download URLs and sizes
+src/theme.ts         Light and dark palettes, shared styles
+src/screens/         One component per tab
 src/modelErrors.ts   GGUF header checks and user-facing error messages
 src/rag.ts           Passage type and citation formatting
 ```
@@ -49,4 +52,4 @@ src/rag.ts           Passage type and citation formatting
 - Hermes runtime — no `eval()` or `Function()` with string args.
 - Tool definitions use OpenAI-compatible schema format for llama.rn interop.
 - Agent loop: rounds 1–2 have tools enabled, round 3 forces an answer. Every round streams parsed answer text; text that precedes a tool call is cleared.
-- Models are user-imported GGUF files, not bundled. Target: Qwen 1.5B–3B Instruct.
+- Models are GGUF files that the user imports or downloads from the pinned list in `src/catalog.ts`, never bundled. User-confirmed model downloads are the only network use. Target: Qwen 1.5B–3B Instruct.

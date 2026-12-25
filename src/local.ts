@@ -7,6 +7,7 @@ import {
 } from '@react-native-documents/picker';
 import RNFS from 'react-native-fs';
 import { initLlama } from 'llama.rn';
+import { starterModels } from './catalog';
 import { clearVectorData, deleteDocumentVectors } from './database';
 import {
   formatBytes,
@@ -20,6 +21,7 @@ export const paths = {
   chat: `${RNFS.DocumentDirectoryPath}/chat.gguf`,
   embedding: `${RNFS.DocumentDirectoryPath}/embedding.gguf`,
   index: `${RNFS.DocumentDirectoryPath}/passages.json`,
+  chatMeta: `${RNFS.DocumentDirectoryPath}/chat-name.txt`,
   embeddingMeta: `${RNFS.DocumentDirectoryPath}/embedding-name.txt`,
   pendingDocument: `${RNFS.DocumentDirectoryPath}/pending-document.txt`,
 };
@@ -29,11 +31,26 @@ const contextSizes: Record<ModelKind, number[]> = {
   chat: [4096, 2048],
   embedding: [512],
 };
+const metaPaths: Record<ModelKind, string> = {
+  chat: paths.chatMeta,
+  embedding: paths.embeddingMeta,
+};
 const STORAGE_MARGIN = 100_000_000;
+const PROGRESS_INTERVAL = 500;
+const STALLED_AFTER = 60_000;
+const LONGEST_DOWNLOAD = 24 * 60 * 60 * 1000;
+
+class DownloadCancelled extends Error {}
+let stopActiveDownload: (() => void) | null = null;
+
+export type InstalledModel = { name: string; size: number };
 export type Context = Awaited<ReturnType<typeof initLlama>>;
 
 export function cancelled(error: unknown) {
-  return isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED;
+  return (
+    error instanceof DownloadCancelled ||
+    (isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED)
+  );
 }
 
 export async function selectFile() {
@@ -68,6 +85,7 @@ export async function removeIfPresent(path: string) {
 
 function stagingPaths(kind: ModelKind) {
   return {
+    download: `${paths[kind]}.download`,
     unverified: `${paths[kind]}.unverified`,
     verified: `${paths[kind]}.verified`,
     name: `${paths[kind]}.name`,
@@ -91,33 +109,119 @@ async function installVerifiedModel(kind: ModelKind): Promise<string> {
   if (kind === 'embedding') {
     await clearVectorData();
     await removeIfPresent(paths.index);
-    await RNFS.writeFile(paths.embeddingMeta, name, 'utf8');
   }
+  await RNFS.writeFile(metaPaths[kind], name, 'utf8');
   await removeIfPresent(paths[kind]);
   await RNFS.moveFile(staging.verified, paths[kind]);
   await removeIfPresent(staging.name);
   return name;
 }
 
-export async function importModel(kind: ModelKind) {
-  const file = await selectFile();
+async function installFile(kind: ModelKind, path: string, name: string) {
   const staging = stagingPaths(kind);
   try {
-    if (!file.name.toLowerCase().endsWith('.gguf'))
-      throw new Error('Choose a GGUF file.');
-    await requireValidHeader(file.path);
+    await requireValidHeader(path);
     await removeIfPresent(staging.unverified);
     await removeIfPresent(staging.verified);
-    await RNFS.moveFile(file.path, staging.unverified);
+    await RNFS.moveFile(path, staging.unverified);
     const trial = await loadContext(kind, staging.unverified);
     await trial.release();
-    await RNFS.writeFile(staging.name, file.name, 'utf8');
+    await RNFS.writeFile(staging.name, name, 'utf8');
     await RNFS.moveFile(staging.unverified, staging.verified);
     return await installVerifiedModel(kind);
   } finally {
     await removeIfPresent(staging.unverified).catch(() => {});
-    await removeIfPresent(file.path).catch(() => {});
+    await removeIfPresent(path).catch(() => {});
   }
+}
+
+export async function importModel(kind: ModelKind) {
+  const file = await selectFile();
+  if (!file.name.toLowerCase().endsWith('.gguf')) {
+    await removeIfPresent(file.path);
+    throw new Error('Choose a GGUF file.');
+  }
+  return installFile(kind, file.path, file.name);
+}
+
+export function cancelDownload() {
+  stopActiveDownload?.();
+}
+
+async function fetchFile(
+  url: string,
+  toFile: string,
+  size: number,
+  onProgress: (fraction: number) => void,
+) {
+  let abandon: (error: Error) => void = () => {};
+  const abandoned = new Promise<never>((_, reject) => {
+    abandon = reject;
+  });
+  const { jobId, promise } = RNFS.downloadFile({
+    fromUrl: url,
+    toFile,
+    cacheable: false,
+    progressInterval: PROGRESS_INTERVAL,
+    connectionTimeout: STALLED_AFTER,
+    readTimeout: STALLED_AFTER,
+    backgroundTimeout: LONGEST_DOWNLOAD,
+    begin: () => {},
+    progress: ({ bytesWritten }) =>
+      onProgress(Math.min(bytesWritten / size, 1)),
+    resumable: () =>
+      abandon(new Error('The download was interrupted. Try again.')),
+  });
+  stopActiveDownload = () => {
+    abandon(new DownloadCancelled('Download cancelled.'));
+    RNFS.stopDownload(jobId);
+  };
+  try {
+    const { statusCode } = await Promise.race([promise, abandoned]);
+    if (statusCode !== 200)
+      throw new Error(
+        `The download server returned an error (${statusCode}). Try again later.`,
+      );
+  } finally {
+    stopActiveDownload = null;
+  }
+  if (Number((await RNFS.stat(toFile)).size) !== size)
+    throw new Error('The download is incomplete. Try again.');
+}
+
+export async function downloadModel(
+  kind: ModelKind,
+  onProgress: (fraction: number) => void,
+  onVerifying: () => void,
+): Promise<string> {
+  const { url, size, fileName } = starterModels[kind];
+  const { download } = stagingPaths(kind);
+  await removeIfPresent(download);
+  await requireFreeSpace(size);
+  try {
+    await fetchFile(url, download, size, onProgress);
+  } catch (error) {
+    await removeIfPresent(download).catch(() => {});
+    throw error;
+  }
+  onVerifying();
+  return installFile(kind, download, fileName);
+}
+
+export async function installedModel(
+  kind: ModelKind,
+): Promise<InstalledModel | null> {
+  if (!(await RNFS.exists(paths[kind]))) return null;
+  const { size } = await RNFS.stat(paths[kind]);
+  const name = (await RNFS.exists(metaPaths[kind]))
+    ? await RNFS.readFile(metaPaths[kind], 'utf8')
+    : 'Imported model';
+  return { name, size: Number(size) };
+}
+
+export async function removeModel(kind: ModelKind): Promise<void> {
+  await removeIfPresent(paths[kind]);
+  await removeIfPresent(metaPaths[kind]);
 }
 
 async function recoverModel(kind: ModelKind): Promise<string | null> {
@@ -128,6 +232,10 @@ async function recoverModel(kind: ModelKind): Promise<string | null> {
     return `Finished importing ${name} after an interruption.`;
   }
   await removeIfPresent(staging.name);
+  if (await RNFS.exists(staging.download)) {
+    await RNFS.unlink(staging.download);
+    return `The ${kind} model download was interrupted. Start it again.`;
+  }
   if (await RNFS.exists(staging.unverified)) {
     await RNFS.unlink(staging.unverified);
     return (

@@ -172,7 +172,7 @@ const createStyles = (p: Palette) =>
       gap: 10,
     },
     cardTitle: { fontSize: 20, fontWeight: '700', color: p.ink },
-    cardActions: { flexDirection: 'row', gap: 8 },
+    cardActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     conversationTitle: { fontSize: 17, fontWeight: '600', color: p.ink },
     renameInput: {
       backgroundColor: p.paper,
