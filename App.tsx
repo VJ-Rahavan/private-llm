@@ -238,14 +238,11 @@ function Workspace() {
     run('Preparing briefing', async () => {
       try {
         await saveMessage({ role: 'user', content: prompt });
-        let output = '';
         const result = await runAgent(
           [{ role: 'user', content: prompt }],
           {
-            onToken: token => {
-              output += token;
-              setMessages([...history, { role: 'assistant', text: output }]);
-            },
+            onText: text =>
+              setMessages([...history, { role: 'assistant', text }]),
             onStatus: label => setBusy(label),
           },
         );
@@ -288,19 +285,13 @@ function Workspace() {
     run('Thinking', async () => {
       try {
         await saveMessage({ role: 'user', content: question });
-        let output = '';
         const result = await runAgent(
           history
             .slice(-6)
             .map(m => ({ role: m.role, content: m.text.slice(0, 1200) })),
           {
-            onToken: token => {
-              output += token;
-              setMessages([
-                ...history,
-                { role: 'assistant', text: output },
-              ]);
-            },
+            onText: text =>
+              setMessages([...history, { role: 'assistant', text }]),
             onStatus: label => setBusy(label),
           },
         );

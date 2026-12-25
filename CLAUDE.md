@@ -48,5 +48,5 @@ src/rag.ts           Passage type and citation formatting
 - No Co-Authored-By or AI attribution in commits.
 - Hermes runtime — no `eval()` or `Function()` with string args.
 - Tool definitions use OpenAI-compatible schema format for llama.rn interop.
-- Agent loop: rounds 1–2 have tools enabled, round 3 forces an answer. No streaming during tool rounds.
+- Agent loop: rounds 1–2 have tools enabled, round 3 forces an answer. Every round streams parsed answer text; text that precedes a tool call is cleared.
 - Models are user-imported GGUF files, not bundled. Target: Qwen 1.5B–3B Instruct.

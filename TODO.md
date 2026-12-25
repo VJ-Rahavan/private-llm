@@ -11,7 +11,7 @@
 - [x] Persistent chat history
 - [x] Daily insights and briefing prompts
 - [ ] Conversation management — multiple threads, rename, delete
-- [ ] Streaming token output during final answer round
+- [x] Streaming token output for answers in every agent round
 - [ ] Model download progress and management UI
 - [x] Error recovery — handle model OOM, corrupted GGUF, interrupted imports
 

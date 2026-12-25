@@ -1,3 +1,4 @@
+import type { TokenData } from 'llama.rn';
 import { openModel } from './local';
 import { libraryCount } from './store';
 import { taskCount } from './tasks';
@@ -21,9 +22,26 @@ export type AgentResult = {
 };
 
 export type AgentCallbacks = {
-  onToken: (text: string) => void;
+  onText: (textSoFar: string) => void;
   onStatus: (label: string) => void;
 };
+
+function streamAnswer(callbacks: AgentCallbacks) {
+  let shown = '';
+  return {
+    receive({ content }: TokenData) {
+      const text = content?.trimStart();
+      if (!text || text === shown) return;
+      if (!shown) callbacks.onStatus('Answering');
+      shown = text;
+      callbacks.onText(text);
+    },
+    discard() {
+      if (shown) callbacks.onText('');
+      shown = '';
+    },
+  };
+}
 
 const docOnlyTools = new Set(['search_documents', 'list_documents', 'get_document']);
 
@@ -69,17 +87,21 @@ export async function runAgent(
         ...history,
         ...exchange,
       ];
+      const answer = streamAnswer(callbacks);
 
       if (withTools) {
         callbacks.onStatus(round === 0 ? 'Thinking' : 'Reasoning');
 
-        const result = await (context as any).completion({
-          messages,
-          n_predict: MAX_TOKENS,
-          temperature: 0.7,
-          tools,
-          tool_choice: 'auto',
-        });
+        const result = await (context as any).completion(
+          {
+            messages,
+            n_predict: MAX_TOKENS,
+            temperature: 0.7,
+            tools,
+            tool_choice: 'auto',
+          },
+          answer.receive,
+        );
 
         if (!result.tool_calls?.length) {
           return {
@@ -89,6 +111,7 @@ export async function runAgent(
           };
         }
 
+        answer.discard();
         exchange.push({
           role: 'assistant',
           content: result.content || '',
@@ -134,7 +157,7 @@ export async function runAgent(
             n_predict: MAX_TOKENS,
             temperature: 0.7,
           },
-          (token: { token: string }) => callbacks.onToken(token.token),
+          answer.receive,
         );
 
         return {
