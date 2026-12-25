@@ -97,6 +97,16 @@ test('searches every kind of saved item', async () => {
   expect(await searchEverything('%')).toEqual([]);
 });
 
+test('shows note tags as plain text', async () => {
+  await saveNote({ content: 'Blue paint' });
+  await saveNote({ content: 'Blue door', tags: ['home', 'diy'] });
+  const hits = await searchEverything('blue');
+  expect(hits.map(hit => hit.snippet)).toEqual([
+    'Blue door home, diy',
+    'Blue paint',
+  ]);
+});
+
 test('shortens snippets around the match', () => {
   const snippet = snippetFor(
     'a '.repeat(100) + 'target ' + 'b '.repeat(200),

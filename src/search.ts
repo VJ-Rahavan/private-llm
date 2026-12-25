@@ -39,7 +39,8 @@ const sources: Source[] = [
     kind: 'note',
     database: notesDatabase,
     table: 'notes',
-    select: "id, 'Note' AS title, content || ' ' || tags AS text",
+    select:
+      "id, 'Note' AS title, TRIM(content || ' ' || REPLACE(REPLACE(REPLACE(REPLACE(tags, '[', ''), ']', ''), '\"', ''), ',', ', ')) AS text",
     text: "content || ' ' || tags",
   },
   {
