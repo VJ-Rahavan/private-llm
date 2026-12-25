@@ -24,10 +24,14 @@ import {
 import { describeError } from './src/modelErrors';
 import { runAgent, type ToolUse } from './src/agent';
 import {
+  createConversation,
+  deleteConversation,
   initHistory,
+  listConversations,
   loadMessages,
+  renameConversation,
   saveMessage,
-  clearHistory,
+  type Conversation,
 } from './src/history';
 import { initTasks } from './src/tasks';
 import {
@@ -133,8 +137,94 @@ function Action({
   );
 }
 
+function ConversationCard({
+  conversation,
+  current,
+  disabled,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  conversation: Conversation;
+  current: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+  onRename: (title: string) => void;
+  onDelete: () => void;
+}) {
+  const [title, setTitle] = useState<string | null>(null);
+  if (title !== null) {
+    const save = () => {
+      if (disabled || !title.trim()) return;
+      onRename(title);
+      setTitle(null);
+    };
+    return (
+      <View style={styles.card}>
+        <TextInput
+          accessibilityLabel="Chat name"
+          autoFocus
+          style={styles.renameInput}
+          value={title}
+          onChangeText={setTitle}
+          maxLength={48}
+          returnKeyType="done"
+          onSubmitEditing={save}
+        />
+        <View style={styles.cardActions}>
+          <Action
+            label="Save"
+            onPress={save}
+            disabled={disabled || !title.trim()}
+          />
+          <Action label="Cancel" secondary onPress={() => setTitle(null)} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${conversation.title}`}
+        disabled={disabled}
+        onPress={onOpen}
+      >
+        <Text style={styles.conversationTitle}>{conversation.title}</Text>
+        <Text style={styles.sub}>
+          {current ? 'Open now · ' : ''}
+          {new Date(conversation.updatedAt).toLocaleDateString()}
+        </Text>
+      </Pressable>
+      <View style={styles.cardActions}>
+        <Action
+          label="Rename"
+          secondary
+          disabled={disabled}
+          onPress={() => setTitle(conversation.title)}
+        />
+        <Action
+          label="Delete"
+          secondary
+          disabled={disabled}
+          onPress={onDelete}
+        />
+      </View>
+    </View>
+  );
+}
+
+const tabLabels = {
+  chat: 'Chat',
+  history: 'History',
+  library: 'Models & documents',
+};
+type Tab = keyof typeof tabLabels;
+
 function Workspace() {
-  const [tab, setTab] = useState<'chat' | 'library'>('chat');
+  const [tab, setTab] = useState<Tab>('chat');
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationId, setConversationId] = useState<number | null>(null);
   const [models, setModels] = useState({ chat: false, embedding: false });
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState('');
@@ -161,19 +251,25 @@ function Workspace() {
       .then(async notices => {
         if (notices.length) setNotice(notices.join('\n'));
         await refresh();
-      })
-      .finally(() => {
-        lock.current = false;
       });
+    const history = initHistory().then(async () => {
+      const saved = await listConversations();
+      setConversations(saved);
+      if (!saved.length) return;
+      setMessages(await loadMessages(saved[0].id));
+      setConversationId(saved[0].id);
+    });
+    Promise.allSettled([recovered, history]).then(() => {
+      lock.current = false;
+    });
     Promise.all([
       recovered,
-      initHistory().then(() => loadMessages()),
+      history,
       initTasks(),
       initInsights().then(() => shouldShowBriefing()),
       initNotes(),
     ])
-      .then(([_, msgs, __, briefingDue]) => {
-        if (msgs.length) setMessages(msgs);
+      .then(([, , , briefingDue]) => {
         if (briefingDue) setShowBriefing(true);
       })
       .catch(e => setNotice(describeError(e)));
@@ -222,49 +318,97 @@ function Workspace() {
     });
   }
 
-  function newChat() {
-    if (lock.current) return;
+  function showEmptyChat() {
+    setConversationId(null);
     setMessages([]);
-    setNotice('');
-    clearHistory().catch(() => {});
   }
 
-  function triggerBriefing() {
-    if (!models.chat || lock.current) return;
-    setShowBriefing(false);
-    const prompt = buildBriefingPrompt();
-    const history: Message[] = [{ role: 'user', text: prompt }];
+  function newChat() {
+    if (lock.current) return;
+    showEmptyChat();
+    setNotice('');
+    setTab('chat');
+  }
+
+  function openConversation(id: number) {
+    run('Opening chat', async () => {
+      setMessages(await loadMessages(id));
+      setConversationId(id);
+      setTab('chat');
+    });
+  }
+
+  function rename(id: number, title: string) {
+    run('Renaming chat', async () => {
+      await renameConversation(id, title);
+      setConversations(await listConversations());
+    });
+  }
+
+  function confirmDelete({ id, title }: Conversation) {
+    Alert.alert('Delete chat?', `“${title}” will be permanently deleted.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          run('Deleting chat', async () => {
+            await deleteConversation(id);
+            if (id === conversationId) showEmptyChat();
+            setConversations(await listConversations());
+          }),
+      },
+    ]);
+  }
+
+  function ask(
+    history: Message[],
+    title: string,
+    label: string,
+    onAnswered?: () => Promise<void>,
+  ) {
     setMessages([...history, { role: 'assistant', text: '' }]);
-    run('Preparing briefing', async () => {
+    run(label, async () => {
       try {
-        await saveMessage({ role: 'user', content: prompt });
+        const id = conversationId ?? (await createConversation(title));
+        setConversationId(id);
+        await saveMessage(id, history[history.length - 1]);
+        setConversations(await listConversations());
         const result = await runAgent(
-          [{ role: 'user', content: prompt }],
+          history
+            .slice(-6)
+            .map(m => ({ role: m.role, content: m.text.slice(0, 1200) })),
           {
             onText: text =>
               setMessages([...history, { role: 'assistant', text }]),
-            onStatus: label => setBusy(label),
+            onStatus: setBusy,
           },
         );
-        const assistantMsg: Message = {
+        const answer: Message = {
           role: 'assistant',
           text: result.text,
           sources: result.sources.length ? result.sources : undefined,
           toolUses: result.toolUses.length ? result.toolUses : undefined,
         };
-        setMessages([...history, assistantMsg]);
-        await saveMessage({
-          role: 'assistant',
-          content: result.text,
-          sources: assistantMsg.sources,
-          toolUses: assistantMsg.toolUses,
-        });
-        await markBriefingShown();
+        setMessages([...history, answer]);
+        await saveMessage(id, answer);
+        await onAnswered?.();
       } catch (error) {
-        setMessages([]);
+        setMessages(history);
         throw error;
       }
     });
+  }
+
+  function triggerBriefing() {
+    if (!models.chat || lock.current) return;
+    setShowBriefing(false);
+    ask(
+      [{ role: 'user', text: buildBriefingPrompt() }],
+      'Daily briefing',
+      'Preparing briefing',
+      markBriefingShown,
+    );
   }
 
   function searchLibrary() {
@@ -279,40 +423,8 @@ function Workspace() {
   function send() {
     const question = draft.trim();
     if (!question || !models.chat || lock.current) return;
-    const history = [...messages, { role: 'user' as const, text: question }];
-    setMessages([...history, { role: 'assistant', text: '' }]);
     setDraft('');
-    run('Thinking', async () => {
-      try {
-        await saveMessage({ role: 'user', content: question });
-        const result = await runAgent(
-          history
-            .slice(-6)
-            .map(m => ({ role: m.role, content: m.text.slice(0, 1200) })),
-          {
-            onText: text =>
-              setMessages([...history, { role: 'assistant', text }]),
-            onStatus: label => setBusy(label),
-          },
-        );
-        const assistantMsg: Message = {
-          role: 'assistant',
-          text: result.text,
-          sources: result.sources.length ? result.sources : undefined,
-          toolUses: result.toolUses.length ? result.toolUses : undefined,
-        };
-        setMessages([...history, assistantMsg]);
-        await saveMessage({
-          role: 'assistant',
-          content: result.text,
-          sources: assistantMsg.sources,
-          toolUses: assistantMsg.toolUses,
-        });
-      } catch (error) {
-        setMessages(history);
-        throw error;
-      }
-    });
+    ask([...messages, { role: 'user', text: question }], question, 'Thinking');
   }
 
   return (
@@ -346,7 +458,7 @@ function Workspace() {
           </View>
         </View>
         <View style={styles.tabs}>
-          {(['chat', 'library'] as const).map(t => (
+          {(Object.keys(tabLabels) as Tab[]).map(t => (
             <Pressable
               key={t}
               accessibilityRole="tab"
@@ -355,10 +467,14 @@ function Workspace() {
                 setTab(t);
                 setNotice('');
               }}
-              style={[styles.tab, tab === t && styles.activeTab]}
+              style={[
+                styles.tab,
+                t === 'library' && styles.wideTab,
+                tab === t && styles.activeTab,
+              ]}
             >
               <Text style={[styles.tabText, tab === t && { color: ink }]}>
-                {t === 'chat' ? 'Chat' : 'Models & documents'}
+                {tabLabels[t]}
               </Text>
             </Pressable>
           ))}
@@ -485,6 +601,30 @@ function Workspace() {
               />
             </View>
           </>
+        ) : tab === 'history' ? (
+          <ScrollView
+            contentContainerStyle={styles.library}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.eyebrow}>SAVED ON THIS DEVICE</Text>
+            <Text style={styles.pageTitle}>History</Text>
+            {!conversations.length && (
+              <Text style={styles.heroBody}>
+                Your chats will appear here after you send a message.
+              </Text>
+            )}
+            {conversations.map(conversation => (
+              <ConversationCard
+                key={conversation.id}
+                conversation={conversation}
+                current={conversation.id === conversationId}
+                disabled={!!busy}
+                onOpen={() => openConversation(conversation.id)}
+                onRename={title => rename(conversation.id, title)}
+                onDelete={() => confirmDelete(conversation)}
+              />
+            ))}
+          </ScrollView>
         ) : (
           <ScrollView contentContainerStyle={styles.library}>
             <Text style={styles.eyebrow}>DEVICE STORAGE</Text>
@@ -631,6 +771,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E6E8DC',
   },
   tab: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: 12 },
+  wideTab: { flex: 1.8 },
   activeTab: { backgroundColor: '#FFFFFF' },
   tabText: { fontSize: 14, fontWeight: '600', color: muted },
   chatContent: { flexGrow: 1, padding: 22, gap: 14 },
@@ -705,6 +846,16 @@ const styles = StyleSheet.create({
   pageTitle: { fontSize: 30, fontWeight: '700', color: ink, letterSpacing: -1 },
   card: { backgroundColor: '#FFFFFF', padding: 18, borderRadius: 20, gap: 10 },
   cardTitle: { fontSize: 20, fontWeight: '700', color: ink },
+  cardActions: { flexDirection: 'row', gap: 8 },
+  conversationTitle: { fontSize: 17, fontWeight: '600', color: ink },
+  renameInput: {
+    backgroundColor: paper,
+    color: ink,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 16,
+  },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchInput: {
     flex: 1,

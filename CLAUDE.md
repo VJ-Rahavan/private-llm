@@ -25,13 +25,13 @@ npm run android           # run Android
 ## Architecture
 
 ```
-App.tsx              UI shell — tabs, chat composer, message list
+App.tsx              UI shell — tabs, chat composer, message list, chat history
 src/agent.ts         Agent loop — multi-round tool calling via llama.rn
 src/tools.ts         Tool definitions + executors (search, tasks, docs, datetime, calculate)
 src/tasks.ts         Task CRUD — SQLite-backed to-do management
 src/notes.ts         Quick capture notes with tags (OP-SQLite)
 src/insights.ts      Daily briefing state and prompt generation
-src/history.ts       Persistent chat history (OP-SQLite)
+src/history.ts       Saved conversations and messages (OP-SQLite)
 src/store.ts         Document splitting, vector store, legacy migration
 src/hybrid.ts        Hybrid retrieval — vector + FTS5 + RRF + MMR
 src/ranking.ts       Pure scoring: cosine similarity, RRF, term coverage, MMR
