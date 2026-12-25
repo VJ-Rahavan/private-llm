@@ -1,6 +1,7 @@
 import type { TokenData } from 'llama.rn';
 import { openModel } from './local';
-import { planLookups, relevantTools } from './routing';
+import { toDay } from './dates';
+import { keepRequestedDetails, planLookups, relevantTools } from './routing';
 import { listDocumentSources } from './store';
 import { listTasks } from './tasks';
 import { agendaFor, planDay } from './planner';
@@ -29,6 +30,25 @@ export type AgentCallbacks = {
   onText: (textSoFar: string) => void;
   onStatus: (label: string) => void;
 };
+
+type ModelCall = {
+  id?: string | null;
+  function: { name: string; arguments?: unknown };
+};
+
+function normalizeCalls(calls: ModelCall[], round: number) {
+  return calls.map((call, i) => ({
+    type: 'function',
+    id: call.id || `call-${round + 1}-${i + 1}`,
+    function: {
+      name: call.function.name,
+      arguments:
+        typeof call.function.arguments === 'string'
+          ? call.function.arguments
+          : JSON.stringify(call.function.arguments ?? {}),
+    },
+  }));
+}
 
 function shorten(text: string): string {
   return text.length > MAX_TOOL_RESULT
@@ -83,6 +103,10 @@ export async function runAgent(
     offered.has(tool.function.name),
   );
 
+  const usesDocuments =
+    offered.has('search_documents') ||
+    lookups.some(({ name }) => /_documents?$/.test(name));
+
   const system =
     "You are a helpful assistant running locally on the user's device. " +
     Object.entries(toolGuidance)
@@ -92,7 +116,7 @@ export async function runAgent(
     (lookups.length
       ? "The user's saved information has already been looked up for you. Answer from those results, and say so if they do not contain the answer. "
       : '') +
-    'Cite retrieved passages using [1], [2], etc. ' +
+    (usesDocuments ? 'Cite retrieved passages using [1], [2], etc. ' : '') +
     agendaFor(planDay(tasks, [], now), now);
 
   const exchange: Record<string, unknown>[] = [];
@@ -101,11 +125,18 @@ export async function runAgent(
 
   async function callTool(name: string, rawArgs: string, id: string) {
     callbacks.onStatus(`Using ${name.replace(/_/g, ' ')}`);
-    const result = await executeTool(name, rawArgs);
     let args: Record<string, unknown> = {};
+    let checkedArgs = rawArgs;
     try {
-      args = JSON.parse(rawArgs);
+      args = keepRequestedDetails(
+        name,
+        JSON.parse(rawArgs),
+        questions,
+        toDay(now),
+      );
+      checkedArgs = JSON.stringify(args);
     } catch {}
+    const result = await executeTool(name, checkedArgs);
     toolUses.push({ name, args, result: result.content });
     sources.push(
       ...(result.passages ?? []).map(({ source, text }) => ({ source, text })),
@@ -166,19 +197,15 @@ export async function runAgent(
         }
 
         answer.discard();
+        const calls = normalizeCalls(result.tool_calls, round);
         exchange.push({
           role: 'assistant',
           content: result.content || '',
-          tool_calls: result.tool_calls,
+          tool_calls: calls,
         });
 
-        for (const call of result.tool_calls) {
-          await callTool(
-            call.function.name,
-            call.function.arguments ?? '{}',
-            call.id,
-          );
-        }
+        for (const call of calls)
+          await callTool(call.function.name, call.function.arguments, call.id);
       } else {
         callbacks.onStatus('Generating answer');
 

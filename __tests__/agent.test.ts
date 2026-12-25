@@ -139,3 +139,24 @@ test('answers small talk without tools', async () => {
   expect(completion.mock.calls[0][0]).not.toHaveProperty('tools');
   expect(executeTool).not.toHaveBeenCalled();
 });
+
+test('gives an id to tool calls that the model returns without one', async () => {
+  const { answer, completion } = setup([
+    {
+      tokens: [],
+      result: {
+        content: null,
+        tool_calls: [
+          { id: null, function: { name: 'list_tasks', arguments: '{}' } },
+        ],
+      },
+    },
+    { tokens: [], result: { content: 'Done' } },
+  ]);
+  expect((await answer).text).toBe('Done');
+  const { messages } = completion.mock.calls[1][0] as any;
+  const [request, reply] = messages.slice(-2);
+  expect(request.content).toBe('');
+  expect(request.tool_calls[0].id).toEqual(expect.any(String));
+  expect(reply.tool_call_id).toBe(request.tool_calls[0].id);
+});

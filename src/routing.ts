@@ -1,3 +1,5 @@
+import { findDay, findRecurrence } from './dates';
+
 export type PlannedCall = { name: string; args: Record<string, unknown> };
 
 const patterns = {
@@ -90,4 +92,26 @@ export function relevantTools(
       )
       .flatMap(({ tools }) => tools),
   );
+}
+
+export function keepRequestedDetails(
+  name: string,
+  args: Record<string, unknown>,
+  recentQuestions: string[],
+  today: string,
+): Record<string, unknown> {
+  if (name !== 'create_task' && name !== 'update_task') return args;
+  const text = recentQuestions.join('\n');
+  const latest = recentQuestions[recentQuestions.length - 1] ?? '';
+  const kept = { ...args };
+  if (
+    findRecurrence(text) === 'none' &&
+    !/\b(repeat\w*|recurring|habit|every|each)\b/i.test(text)
+  )
+    delete kept.repeat;
+  if (!/\b(priority|urgent|important|asap|critical)\b/i.test(text))
+    delete kept.priority;
+  const day = findDay(latest, today);
+  if (name === 'create_task' && day) kept.due_date = day;
+  return kept;
 }

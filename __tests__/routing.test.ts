@@ -1,5 +1,9 @@
 import { buildBriefingPrompt, buildPlanningPrompt } from '../src/insights';
-import { planLookups, relevantTools } from '../src/routing';
+import {
+  keepRequestedDetails,
+  planLookups,
+  relevantTools,
+} from '../src/routing';
 
 const documents = ['garden.md', 'lease.txt'];
 const names = (question: string, library = documents) =>
@@ -43,4 +47,24 @@ test('offers only tools that fit the request', () => {
   expect(offered('Add a task from my documents')).toEqual(
     expect.arrayContaining(['create_task', 'search_documents']),
   );
+});
+
+test('drops task details that the user never asked for', () => {
+  const invented = {
+    title: 'Water plants',
+    due_date: '2026-12-30',
+    repeat: 'weekly',
+    priority: 'low',
+  };
+  const check = (question: string, name = 'create_task') =>
+    keepRequestedDetails(name, invented, [question], '2026-12-25');
+  expect(check('Add a task to water the plants on Sunday')).toEqual({
+    title: 'Water plants',
+    due_date: '2026-12-27',
+  });
+  expect(check('Urgent: water plants every week')).toEqual(invented);
+  expect(check('Move watering to Sunday', 'update_task').due_date).toBe(
+    '2026-12-30',
+  );
+  expect(check('Anything', 'save_note')).toBe(invented);
 });
