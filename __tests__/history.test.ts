@@ -1,6 +1,7 @@
 import {
   createConversation,
   deleteConversation,
+  frequentPrompts,
   initHistory,
   listConversations,
   loadMessages,
@@ -9,42 +10,12 @@ import {
   titleFrom,
 } from '../src/history';
 
-const { DatabaseSync } = require('node:sqlite');
-let mockDatabase: any;
+const { rawDatabase, resetDatabases } = require('@op-engineering/op-sqlite');
 
-jest.mock('@op-engineering/op-sqlite', () => ({
-  open: () => {
-    const execute = async (sql: string, params: unknown[] = []) => {
-      const statement = mockDatabase.prepare(sql);
-      if (/^\s*(SELECT|PRAGMA)/i.test(sql))
-        return { rows: statement.all(...params) };
-      const { lastInsertRowid } = statement.run(...params);
-      return { rows: [], insertId: Number(lastInsertRowid) };
-    };
-    return {
-      execute,
-      close: () => {},
-      transaction: async (task: (tx: object) => Promise<void>) => {
-        mockDatabase.exec('BEGIN');
-        try {
-          await task({ execute });
-          mockDatabase.exec('COMMIT');
-        } catch (error) {
-          mockDatabase.exec('ROLLBACK');
-          throw error;
-        }
-      },
-    };
-  },
-}));
-
-beforeEach(() => {
-  mockDatabase = new DatabaseSync(':memory:');
-});
-afterEach(() => mockDatabase.close());
+beforeEach(resetDatabases);
 
 test('moves messages from the single-chat version into one conversation', async () => {
-  mockDatabase.exec(`CREATE TABLE chat_messages (
+  rawDatabase('offline-ai-history').exec(`CREATE TABLE chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL,
     sources TEXT, tool_uses TEXT, created_at INTEGER NOT NULL);
     INSERT INTO chat_messages (role, content, created_at)
@@ -100,4 +71,12 @@ test('builds short single-line titles', () => {
   expect(titleFrom(' a\n b ')).toBe('a b');
   expect(titleFrom('  ')).toBe('Untitled chat');
   expect(titleFrom('x'.repeat(60))).toBe('x'.repeat(48) + '…');
+});
+
+test('suggests only short prompts that were asked more than once', async () => {
+  await initHistory();
+  const id = await createConversation('Chat');
+  for (const text of ['What is due?', 'what is due?', 'Only asked once'])
+    await saveMessage(id, { role: 'user', text });
+  expect(await frequentPrompts()).toHaveLength(1);
 });

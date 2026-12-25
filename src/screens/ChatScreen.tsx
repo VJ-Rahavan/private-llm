@@ -60,6 +60,37 @@ function ToolSteps({ items }: { items: ToolUse[] }) {
   );
 }
 
+export type Setup = {
+  steps: { label: string; done: boolean; onPress: () => void }[];
+  onDismiss?: () => void;
+};
+
+function SetupSteps({ steps, onDismiss, busy }: Setup & { busy: boolean }) {
+  const { styles } = useTheme();
+  const next = steps.find(step => !step.done);
+  return (
+    <View style={styles.toolSteps}>
+      <Text style={styles.conversationTitle}>Set up</Text>
+      {steps.map((step, i) => (
+        <Text key={step.label} style={styles.sub}>
+          {step.done ? '✓' : `${i + 1}.`} {step.label}
+        </Text>
+      ))}
+      {next && (
+        <Action label={next.label} disabled={busy} onPress={next.onPress} />
+      )}
+      {onDismiss && (
+        <Action
+          label="Skip the rest"
+          secondary
+          disabled={busy}
+          onPress={onDismiss}
+        />
+      )}
+    </View>
+  );
+}
+
 export function ChatScreen({
   messages,
   draft,
@@ -70,7 +101,8 @@ export function ChatScreen({
   onDraft,
   onSend,
   onBriefing,
-  onSetUp,
+  setup,
+  suggestions,
 }: {
   messages: StoredMessage[];
   draft: string;
@@ -81,7 +113,8 @@ export function ChatScreen({
   onDraft: (text: string) => void;
   onSend: () => void;
   onBriefing: () => void;
-  onSetUp: () => void;
+  setup: Setup | null;
+  suggestions: string[];
 }) {
   const { styles, palette } = useTheme();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -103,9 +136,7 @@ export function ChatScreen({
             <Text style={styles.heroBody}>
               Ask a question or bring your own documents into the conversation.
             </Text>
-            {!chatReady && (
-              <Action label="Set up models" onPress={() => onSetUp()} />
-            )}
+            {setup && <SetupSteps busy={busy} {...setup} />}
             {chatReady && showBriefing && (
               <Action
                 label="Get daily briefing"
@@ -133,6 +164,15 @@ export function ChatScreen({
                 >
                   <Text style={styles.suggestionText}>Capture a thought</Text>
                 </Pressable>
+                {suggestions.map(suggestion => (
+                  <Pressable
+                    key={suggestion}
+                    onPress={() => onDraft(suggestion)}
+                    style={styles.suggestion}
+                  >
+                    <Text style={styles.suggestionText}>{suggestion}</Text>
+                  </Pressable>
+                ))}
                 {hasDocuments && (
                   <Pressable
                     onPress={() =>

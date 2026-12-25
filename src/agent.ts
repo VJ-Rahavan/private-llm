@@ -1,8 +1,9 @@
 import type { TokenData } from 'llama.rn';
 import { openModel } from './local';
 import { libraryCount } from './store';
-import { taskCount } from './tasks';
+import { listTasks } from './tasks';
 import { noteCount } from './notes';
+import { agendaFor, planDay } from './planner';
 import {
   toolDefinitions,
   executeTool,
@@ -43,7 +44,11 @@ function streamAnswer(callbacks: AgentCallbacks) {
   };
 }
 
-const docOnlyTools = new Set(['search_documents', 'list_documents', 'get_document']);
+const docOnlyTools = new Set([
+  'search_documents',
+  'list_documents',
+  'get_document',
+]);
 
 export async function runAgent(
   history: { role: string; content: string }[],
@@ -51,26 +56,29 @@ export async function runAgent(
 ): Promise<AgentResult> {
   const [docCount, tasks, notes] = await Promise.all([
     libraryCount(),
-    taskCount(),
+    listTasks(),
     noteCount(),
   ]);
+  const now = new Date();
   const hasDocTools = docCount > 0;
   const tools: ToolDefinition[] = hasDocTools
     ? toolDefinitions
     : toolDefinitions.filter(t => !docOnlyTools.has(t.function.name));
 
   const system =
-    'You are a helpful assistant running locally on the user\'s device. ' +
+    "You are a helpful assistant running locally on the user's device. " +
     'Use the provided tools when they would help answer the question. ' +
     (hasDocTools
       ? 'Use search_documents when the user asks about their documents. Use get_document to retrieve a full document for summarization. '
       : '') +
     'Use create_task when the user wants to remember, plan, or track something. ' +
-    (tasks > 0 ? `The user has ${tasks} active task${tasks === 1 ? '' : 's'}. ` : '') +
     'Use save_note to capture quick thoughts, ideas, or information the user mentions. ' +
-    (notes > 0 ? `The user has ${notes} saved note${notes === 1 ? '' : 's'}. ` : '') +
+    (notes > 0
+      ? `The user has ${notes} saved note${notes === 1 ? '' : 's'}. `
+      : '') +
     'Cite retrieved passages using [1], [2], etc. ' +
-    'If the tools do not help, answer from your own knowledge.';
+    'If the tools do not help, answer from your own knowledge. ' +
+    agendaFor(planDay(tasks, [], now), now);
 
   const exchange: Record<string, unknown>[] = [];
   const toolUses: ToolUse[] = [];

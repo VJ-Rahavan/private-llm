@@ -4,7 +4,7 @@ import { executeTool } from '../src/tools';
 
 jest.mock('../src/local', () => ({ openModel: jest.fn() }));
 jest.mock('../src/store', () => ({ libraryCount: async () => 0 }));
-jest.mock('../src/tasks', () => ({ taskCount: async () => 0 }));
+jest.mock('../src/tasks', () => ({ listTasks: async () => [] }));
 jest.mock('../src/notes', () => ({ noteCount: async () => 0 }));
 jest.mock('../src/tools', () => ({
   toolDefinitions: [{ type: 'function', function: { name: 'list_tasks' } }],

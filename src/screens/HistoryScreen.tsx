@@ -11,6 +11,7 @@ function ConversationCard({
   onOpen,
   onRename,
   onDelete,
+  onShare,
 }: {
   conversation: Conversation;
   current: boolean;
@@ -18,6 +19,7 @@ function ConversationCard({
   onOpen: () => void;
   onRename: (title: string) => void;
   onDelete: () => void;
+  onShare: () => void;
 }) {
   const { styles } = useTheme();
   const [title, setTitle] = useState<string | null>(null);
@@ -71,6 +73,7 @@ function ConversationCard({
           disabled={disabled}
           onPress={() => setTitle(conversation.title)}
         />
+        <Action label="Share" secondary disabled={disabled} onPress={onShare} />
         <Action
           label="Delete"
           secondary
@@ -89,6 +92,7 @@ export function HistoryScreen({
   onOpen,
   onRename,
   onDelete,
+  onShare,
 }: {
   conversations: Conversation[];
   currentId: number | null;
@@ -96,6 +100,7 @@ export function HistoryScreen({
   onOpen: (id: number) => void;
   onRename: (id: number, title: string) => void;
   onDelete: (conversation: Conversation) => void;
+  onShare: (conversation: Conversation) => void;
 }) {
   const { styles } = useTheme();
   return (
@@ -119,6 +124,7 @@ export function HistoryScreen({
           onOpen={() => onOpen(conversation.id)}
           onRename={title => onRename(conversation.id, title)}
           onDelete={() => onDelete(conversation)}
+          onShare={() => onShare(conversation)}
         />
       ))}
     </ScrollView>

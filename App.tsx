@@ -27,6 +27,7 @@ import { runAgent } from './src/agent';
 import {
   createConversation,
   deleteConversation,
+  frequentPrompts,
   initHistory,
   listConversations,
   loadMessages,
@@ -35,28 +36,83 @@ import {
   type Conversation,
   type StoredMessage,
 } from './src/history';
-import { initTasks } from './src/tasks';
+import {
+  createTask,
+  deleteTask,
+  initTasks,
+  listTasks,
+  updateTask,
+  type Task,
+} from './src/tasks';
+import {
+  deleteAnnotations,
+  initAnnotations,
+  listAnnotations,
+  saveAnnotation,
+  type Annotation,
+} from './src/annotations';
+import { addDays, toDay } from './src/dates';
+import {
+  conversationMarkdown,
+  documentMarkdown,
+  notesMarkdown,
+  shareMarkdown,
+} from './src/export';
+import {
+  draftTask,
+  needsAttention,
+  planDay,
+  suggestActions,
+  type TaskDraft,
+} from './src/planner';
+import { searchEverything, type SearchHit } from './src/search';
+import { loadTopics, type Topic } from './src/topics';
 import {
   initInsights,
   shouldShowBriefing,
   markBriefingShown,
   buildBriefingPrompt,
+  dismissSetup,
+  setupDismissed,
 } from './src/insights';
-import { initNotes } from './src/notes';
-import { indexDocument, libraryCount, findPassages } from './src/store';
+import {
+  deleteNote,
+  initNotes,
+  listNotes,
+  markNoteReviewed,
+  saveNote,
+  type Note,
+} from './src/notes';
+import {
+  deleteDocument,
+  findPassages,
+  getDocumentPassages,
+  indexDocument,
+  libraryCount,
+  listDocumentSources,
+} from './src/store';
 import type { Passage } from './src/rag';
 import { Action } from './src/components';
-import { ChatScreen } from './src/screens/ChatScreen';
+import { ChatScreen, type Setup } from './src/screens/ChatScreen';
+import {
+  DocumentScreen,
+  type OpenDocument,
+} from './src/screens/DocumentScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
+import { SearchScreen } from './src/screens/SearchScreen';
+import { TodayScreen } from './src/screens/TodayScreen';
 import { useTheme } from './src/theme';
 
 type Message = StoredMessage;
+const NOTES_SHOWN = 200;
 
 const tabLabels = {
   chat: 'Chat',
+  today: 'Today',
+  search: 'Search',
   history: 'History',
-  library: 'Models & documents',
+  library: 'Library',
 };
 type Tab = keyof typeof tabLabels;
 
@@ -70,50 +126,79 @@ function Workspace() {
   >({ chat: null, embedding: null });
   const [downloading, setDownloading] = useState(false);
   const [count, setCount] = useState(0);
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState('Loading');
   const [notice, setNotice] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [showBriefing, setShowBriefing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Passage[] | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [documents, setDocuments] = useState<{ name: string; count: number }[]>(
+    [],
+  );
+  const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [openTopic, setOpenTopic] = useState<string | null>(null);
+  const [everythingQuery, setEverythingQuery] = useState('');
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [frequent, setFrequent] = useState<string[]>([]);
+  const [setupSkipped, setSetupSkipped] = useState(true);
   const lock = useRef(true);
+  const now = new Date();
+  const plan = planDay(tasks, notes, now);
+  const attention = needsAttention(plan);
 
   async function refresh() {
-    const [chat, embedding, index] = await Promise.all([
-      installedModel('chat'),
-      installedModel('embedding'),
-      libraryCount(),
-    ]);
+    const [chat, embedding, index, savedTasks, savedNotes, sources, prompts] =
+      await Promise.all([
+        installedModel('chat'),
+        installedModel('embedding'),
+        libraryCount(),
+        listTasks(),
+        listNotes(NOTES_SHOWN),
+        listDocumentSources(),
+        frequentPrompts(),
+      ]);
     setModels({ chat, embedding });
     setCount(index);
+    setTasks(savedTasks);
+    setNotes(savedNotes);
+    setDocuments(sources);
+    setFrequent(prompts);
   }
+
   useEffect(() => {
-    const recovered = recoverInterruptedImports().then(async notices => {
+    async function start() {
+      await Promise.all([
+        initHistory(),
+        initTasks(),
+        initNotes(),
+        initInsights(),
+        initAnnotations(),
+      ]);
+      const notices = await recoverInterruptedImports();
       if (notices.length) setNotice(notices.join('\n'));
-      await refresh();
-    });
-    const history = initHistory().then(async () => {
       const saved = await listConversations();
       setConversations(saved);
-      if (!saved.length) return;
-      setMessages(await loadMessages(saved[0].id));
-      setConversationId(saved[0].id);
-    });
-    Promise.allSettled([recovered, history]).then(() => {
-      lock.current = false;
-    });
-    Promise.all([
-      recovered,
-      history,
-      initTasks(),
-      initInsights().then(() => shouldShowBriefing()),
-      initNotes(),
-    ])
-      .then(([, , , briefingDue]) => {
-        if (briefingDue) setShowBriefing(true);
+      if (saved.length) {
+        setMessages(await loadMessages(saved[0].id));
+        setConversationId(saved[0].id);
+      }
+      setShowBriefing(await shouldShowBriefing());
+      setSetupSkipped(await setupDismissed());
+      await refresh();
+    }
+    start()
+      .catch(async e => {
+        setNotice(describeError(e));
+        await refresh().catch(() => {});
       })
-      .catch(e => setNotice(describeError(e)));
+      .finally(() => {
+        lock.current = false;
+        setBusy('');
+      });
   }, []);
 
   async function run(label: string, task: () => Promise<void>) {
@@ -321,6 +406,138 @@ function Workspace() {
     });
   }
 
+  function selectTab(next: Tab) {
+    setTab(next);
+    setNotice('');
+    if (next === 'search')
+      loadTopics()
+        .then(setTopics)
+        .catch(e => setNotice(describeError(e)));
+  }
+
+  function capture(kind: 'task' | 'note', text: string) {
+    run('Saving', async () => {
+      if (kind === 'note') {
+        await saveNote({ content: text });
+      } else {
+        await createTask(draftTask(text, plan.today));
+      }
+    });
+  }
+
+  function completeTask(task: Task) {
+    run('Saving', async () => {
+      const updated = await updateTask(task.id, { status: 'done' });
+      if (updated && updated.status !== 'done')
+        setNotice(`Done. “${updated.title}” is next due ${updated.dueDate}.`);
+    });
+  }
+
+  function postponeTask(task: Task) {
+    run('Saving', async () => {
+      await updateTask(task.id, { dueDate: addDays(toDay(new Date()), 1) });
+    });
+  }
+
+  function confirmDestructive(
+    title: string,
+    message: string,
+    task: () => Promise<void>,
+  ) {
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => run('Deleting', task),
+      },
+    ]);
+  }
+
+  function makeTasks(note: Note, drafts: TaskDraft[]) {
+    run('Saving', async () => {
+      for (const draftedTask of drafts)
+        await createTask({
+          ...draftedTask,
+          details:
+            note.content.length > draftedTask.title.length + 20
+              ? `From note: ${note.content.slice(0, 300)}`
+              : '',
+        });
+      await markNoteReviewed(note.id);
+    });
+  }
+
+  function searchAll() {
+    if (!everythingQuery.trim()) return;
+    run('Searching', async () => {
+      setHits(await searchEverything(everythingQuery));
+    });
+  }
+
+  async function showDocument(name: string) {
+    setOpenDocument({
+      name,
+      passages: await getDocumentPassages(name),
+      annotations: await listAnnotations(name),
+    });
+    setTab('library');
+  }
+
+  function openHit({ kind, id, title }: SearchHit) {
+    if (kind === 'chat') openConversation(Number(id));
+    else if (kind === 'document')
+      run('Opening document', () => showDocument(title.replace(/ · \d+$/, '')));
+    else setTab('today');
+  }
+
+  function annotate(source: string, annotation: Annotation) {
+    if (!openDocument) return;
+    run('Saving', async () => {
+      await saveAnnotation(openDocument.name, source, annotation);
+      setOpenDocument({
+        ...openDocument,
+        annotations: await listAnnotations(openDocument.name),
+      });
+    });
+  }
+
+  function shareConversation({ id, title }: Conversation) {
+    run('Preparing chat', async () =>
+      shareMarkdown(title, conversationMarkdown(title, await loadMessages(id))),
+    );
+  }
+
+  const setupSteps = [
+    {
+      label: 'Download a chat model',
+      done: !!models.chat,
+      onPress: () => download('chat'),
+    },
+    {
+      label: 'Download a document search model',
+      done: !!models.embedding,
+      onPress: () => download('embedding'),
+    },
+    {
+      label: 'Add your first document',
+      done: count > 0,
+      onPress: addDocument,
+    },
+  ];
+  const setup: Setup | null =
+    !models.chat || (!setupSkipped && setupSteps.some(step => !step.done))
+      ? {
+          steps: setupSteps,
+          onDismiss: models.chat
+            ? () => {
+                setSetupSkipped(true);
+                dismissSetup().catch(e => setNotice(describeError(e)));
+              }
+            : undefined,
+        }
+      : null;
+
   function send() {
     const question = draft.trim();
     if (!question || !models.chat || lock.current) return;
@@ -364,20 +581,15 @@ function Workspace() {
               key={t}
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === t }}
-              onPress={() => {
-                setTab(t);
-                setNotice('');
-              }}
-              style={[
-                styles.tab,
-                t === 'library' && styles.wideTab,
-                tab === t && styles.activeTab,
-              ]}
+              onPress={() => selectTab(t)}
+              style={[styles.tab, tab === t && styles.activeTab]}
             >
               <Text
                 style={[styles.tabText, tab === t && { color: palette.ink }]}
               >
-                {tabLabels[t]}
+                {t === 'today' && attention
+                  ? `${tabLabels[t]} ${attention}`
+                  : tabLabels[t]}
               </Text>
             </Pressable>
           ))}
@@ -407,7 +619,53 @@ function Workspace() {
             onDraft={setDraft}
             onSend={send}
             onBriefing={triggerBriefing}
-            onSetUp={() => setTab('library')}
+            setup={setup}
+            suggestions={suggestActions(plan, frequent)}
+          />
+        ) : tab === 'today' ? (
+          <TodayScreen
+            plan={plan}
+            notes={notes}
+            busy={!!busy}
+            onCapture={capture}
+            onComplete={completeTask}
+            onPostpone={postponeTask}
+            onDeleteTask={task =>
+              confirmDestructive(
+                'Delete task?',
+                `“${task.title}” will be permanently deleted.`,
+                () => deleteTask(task.id),
+              )
+            }
+            onMakeTasks={makeTasks}
+            onKeepNote={note => run('Saving', () => markNoteReviewed(note.id))}
+            onDeleteNote={note =>
+              confirmDestructive(
+                'Delete note?',
+                'This note will be permanently deleted.',
+                () => deleteNote(note.id),
+              )
+            }
+            onShareNotes={() =>
+              run('Preparing notes', () =>
+                shareMarkdown('Notes', notesMarkdown(notes)),
+              )
+            }
+          />
+        ) : tab === 'search' ? (
+          <SearchScreen
+            query={everythingQuery}
+            hits={hits}
+            topics={topics}
+            openTopic={openTopic}
+            busy={!!busy}
+            onQuery={query => {
+              setEverythingQuery(query);
+              if (!query.trim()) setHits(null);
+            }}
+            onSearch={searchAll}
+            onOpenHit={openHit}
+            onOpenTopic={setOpenTopic}
           />
         ) : tab === 'history' ? (
           <HistoryScreen
@@ -417,9 +675,43 @@ function Workspace() {
             onOpen={openConversation}
             onRename={rename}
             onDelete={confirmDelete}
+            onShare={shareConversation}
+          />
+        ) : openDocument ? (
+          <DocumentScreen
+            document={openDocument}
+            busy={!!busy}
+            onAnnotate={annotate}
+            onShare={() =>
+              run('Preparing document', () =>
+                shareMarkdown(
+                  openDocument.name,
+                  documentMarkdown(
+                    openDocument.name,
+                    openDocument.passages,
+                    openDocument.annotations,
+                  ),
+                ),
+              )
+            }
+            onClose={() => setOpenDocument(null)}
           />
         ) : (
           <LibraryScreen
+            documents={documents}
+            onOpenDocument={name =>
+              run('Opening document', () => showDocument(name))
+            }
+            onDeleteDocument={name =>
+              confirmDestructive(
+                'Delete document?',
+                `“${name}” and its highlights and comments will be removed from the library.`,
+                async () => {
+                  await deleteDocument(name);
+                  await deleteAnnotations(name);
+                },
+              )
+            }
             models={models}
             count={count}
             busy={!!busy}

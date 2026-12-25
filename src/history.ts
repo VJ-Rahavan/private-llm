@@ -1,6 +1,6 @@
 import { open, type DB } from '@op-engineering/op-sqlite';
 
-const DB_NAME = 'offline-ai-history';
+export const historyDatabase = 'offline-ai-history';
 const TITLE_LENGTH = 48;
 
 export type Conversation = {
@@ -17,7 +17,7 @@ export type StoredMessage = {
 };
 
 async function withHistory<T>(task: (db: DB) => Promise<T>): Promise<T> {
-  const db = open({ name: DB_NAME });
+  const db = open({ name: historyDatabase });
   try {
     return await task(db);
   } finally {
@@ -164,5 +164,17 @@ export async function loadMessages(
       sources: row.sources ? JSON.parse(String(row.sources)) : undefined,
       toolUses: row.tool_uses ? JSON.parse(String(row.tool_uses)) : undefined,
     }));
+  });
+}
+
+export async function frequentPrompts(): Promise<string[]> {
+  return withHistory(async db => {
+    const result = await db.execute(
+      `SELECT content FROM chat_messages
+       WHERE role = 'user' AND LENGTH(content) BETWEEN 8 AND 100
+       GROUP BY LOWER(TRIM(content)) HAVING COUNT(*) > 1
+       ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 2`,
+    );
+    return result.rows.map(row => String(row.content));
   });
 }

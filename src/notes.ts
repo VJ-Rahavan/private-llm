@@ -1,104 +1,97 @@
-import { open } from '@op-engineering/op-sqlite';
+import { addMissingColumns, hasTable, withDatabase } from './database';
 
-const DB_NAME = 'offline-ai-notes';
+export const notesDatabase = 'offline-ai-notes';
 
 export type Note = {
   id: number;
   content: string;
   tags: string[];
   createdAt: number;
+  reviewedAt: number | null;
 };
 
+function toNote(row: Record<string, unknown>): Note {
+  return {
+    id: Number(row.id),
+    content: String(row.content),
+    tags: JSON.parse(String(row.tags)),
+    createdAt: Number(row.created_at),
+    reviewedAt: row.reviewed_at === null ? null : Number(row.reviewed_at),
+  };
+}
+
 export async function initNotes(): Promise<void> {
-  const db = open({ name: DB_NAME });
-  try {
+  await withDatabase(notesDatabase, async db => {
     await db.execute(`CREATE TABLE IF NOT EXISTS notes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       content TEXT NOT NULL,
       tags TEXT NOT NULL DEFAULT '[]',
       created_at INTEGER NOT NULL
     )`);
-  } finally {
-    db.close();
-  }
+    await addMissingColumns(db, 'notes', { reviewed_at: 'INTEGER' });
+  });
 }
 
 export async function saveNote(fields: {
   content: string;
   tags?: string[];
 }): Promise<Note> {
-  const now = Date.now();
-  const db = open({ name: DB_NAME });
-  try {
+  const note = {
+    content: fields.content,
+    tags: fields.tags ?? [],
+    createdAt: Date.now(),
+    reviewedAt: null,
+  };
+  return withDatabase(notesDatabase, async db => {
     const result = await db.execute(
       'INSERT INTO notes (content, tags, created_at) VALUES (?, ?, ?)',
-      [fields.content, JSON.stringify(fields.tags ?? []), now],
+      [note.content, JSON.stringify(note.tags), note.createdAt],
     );
-    return {
-      id: result.insertId!,
-      content: fields.content,
-      tags: fields.tags ?? [],
-      createdAt: now,
-    };
-  } finally {
-    db.close();
-  }
+    return { ...note, id: result.insertId! };
+  });
 }
 
 export async function listNotes(limit = 20): Promise<Note[]> {
-  const db = open({ name: DB_NAME });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
-    );
-    if (!tables.rows.length) return [];
+  return withDatabase(notesDatabase, async db => {
+    if (!(await hasTable(db, 'notes'))) return [];
     const result = await db.execute(
-      'SELECT * FROM notes ORDER BY created_at DESC LIMIT ?',
+      'SELECT * FROM notes ORDER BY created_at DESC, id DESC LIMIT ?',
       [limit],
     );
-    return result.rows.map((row: any) => ({
-      id: row.id as number,
-      content: row.content as string,
-      tags: JSON.parse(row.tags as string),
-      createdAt: row.created_at as number,
-    }));
-  } finally {
-    db.close();
-  }
+    return result.rows.map(toNote);
+  });
 }
 
 export async function searchNotes(query: string): Promise<Note[]> {
-  const db = open({ name: DB_NAME });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
-    );
-    if (!tables.rows.length) return [];
+  return withDatabase(notesDatabase, async db => {
+    if (!(await hasTable(db, 'notes'))) return [];
     const result = await db.execute(
       'SELECT * FROM notes WHERE content LIKE ? ORDER BY created_at DESC LIMIT 10',
       [`%${query}%`],
     );
-    return result.rows.map((row: any) => ({
-      id: row.id as number,
-      content: row.content as string,
-      tags: JSON.parse(row.tags as string),
-      createdAt: row.created_at as number,
-    }));
-  } finally {
-    db.close();
-  }
+    return result.rows.map(toNote);
+  });
+}
+
+export async function markNoteReviewed(id: number): Promise<void> {
+  await withDatabase(notesDatabase, db =>
+    db.execute('UPDATE notes SET reviewed_at = ? WHERE id = ?', [
+      Date.now(),
+      id,
+    ]),
+  );
+}
+
+export async function deleteNote(id: number): Promise<void> {
+  await withDatabase(notesDatabase, db =>
+    db.execute('DELETE FROM notes WHERE id = ?', [id]),
+  );
 }
 
 export async function noteCount(): Promise<number> {
-  const db = open({ name: DB_NAME });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
-    );
-    if (!tables.rows.length) return 0;
+  return withDatabase(notesDatabase, async db => {
+    if (!(await hasTable(db, 'notes'))) return 0;
     const result = await db.execute('SELECT COUNT(*) AS count FROM notes');
     return Number(result.rows[0]?.count ?? 0);
-  } finally {
-    db.close();
-  }
+  });
 }

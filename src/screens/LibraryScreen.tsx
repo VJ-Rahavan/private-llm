@@ -22,7 +22,10 @@ export function LibraryScreen({
   onImportModel,
   onDownloadModel,
   onRemoveModel,
+  documents,
   onAddDocument,
+  onOpenDocument,
+  onDeleteDocument,
   onSearchQuery,
   onSearch,
   onOpenChat,
@@ -35,7 +38,10 @@ export function LibraryScreen({
   onImportModel: (kind: ModelKind) => void;
   onDownloadModel: (kind: ModelKind) => void;
   onRemoveModel: (kind: ModelKind) => void;
+  documents: { name: string; count: number }[];
   onAddDocument: () => void;
+  onOpenDocument: (name: string) => void;
+  onDeleteDocument: (name: string) => void;
   onSearchQuery: (query: string) => void;
   onSearch: () => void;
   onOpenChat: () => void;
@@ -98,6 +104,26 @@ export function LibraryScreen({
           disabled={busy || !models.embedding}
           onPress={onAddDocument}
         />
+        {documents.map(({ name, count: passages }) => (
+          <View key={name} style={styles.searchResult}>
+            <Text style={styles.conversationTitle}>{name}</Text>
+            <Text style={styles.sub}>{passages} passages</Text>
+            <View style={styles.cardActions}>
+              <Action
+                label="Open"
+                secondary
+                disabled={busy}
+                onPress={() => onOpenDocument(name)}
+              />
+              <Action
+                label="Delete"
+                secondary
+                disabled={busy}
+                onPress={() => onDeleteDocument(name)}
+              />
+            </View>
+          </View>
+        ))}
       </View>
       {count > 0 && models.embedding && (
         <View style={styles.card}>

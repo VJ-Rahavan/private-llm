@@ -1,6 +1,7 @@
-import { open } from '@op-engineering/op-sqlite';
+import { addMissingColumns, hasTable, withDatabase } from './database';
+import { nextOccurrence, toDay, type Recurrence } from './dates';
 
-const DB_NAME = 'offline-ai-tasks';
+export const tasksDatabase = 'offline-ai-tasks';
 
 export type Priority = 'high' | 'medium' | 'low';
 export type TaskStatus = 'pending' | 'in_progress' | 'done';
@@ -12,13 +13,36 @@ export type Task = {
   priority: Priority;
   status: TaskStatus;
   dueDate: string | null;
+  recurrence: Recurrence;
+  streak: number;
+  lastCompleted: string | null;
   createdAt: number;
   updatedAt: number;
 };
 
+type TaskFields = Pick<
+  Task,
+  'title' | 'details' | 'priority' | 'status' | 'dueDate' | 'recurrence'
+>;
+
+function toTask(row: Record<string, unknown>): Task {
+  return {
+    id: Number(row.id),
+    title: String(row.title),
+    details: String(row.details),
+    priority: row.priority as Priority,
+    status: row.status as TaskStatus,
+    dueDate: row.due_date as string | null,
+    recurrence: row.recurrence as Recurrence,
+    streak: Number(row.streak),
+    lastCompleted: row.last_completed as string | null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
 export async function initTasks(): Promise<void> {
-  const db = open({ name: DB_NAME });
-  try {
+  await withDatabase(tasksDatabase, async db => {
     await db.execute(`CREATE TABLE IF NOT EXISTS tasks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       title TEXT NOT NULL,
@@ -29,9 +53,12 @@ export async function initTasks(): Promise<void> {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )`);
-  } finally {
-    db.close();
-  }
+    await addMissingColumns(db, 'tasks', {
+      recurrence: "TEXT NOT NULL DEFAULT 'none'",
+      streak: 'INTEGER NOT NULL DEFAULT 0',
+      last_completed: 'TEXT',
+    });
+  });
 }
 
 export async function createTask(fields: {
@@ -39,100 +66,112 @@ export async function createTask(fields: {
   details?: string;
   priority?: Priority;
   dueDate?: string;
+  recurrence?: Recurrence;
 }): Promise<Task> {
   const now = Date.now();
-  const db = open({ name: DB_NAME });
-  try {
+  const recurrence = fields.recurrence ?? 'none';
+  const task = {
+    title: fields.title,
+    details: fields.details ?? '',
+    priority: fields.priority ?? ('medium' as const),
+    dueDate:
+      fields.dueDate ?? (recurrence === 'none' ? null : toDay(new Date(now))),
+    recurrence,
+  };
+  return withDatabase(tasksDatabase, async db => {
     const result = await db.execute(
-      'INSERT INTO tasks (title, details, priority, due_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO tasks (title, details, priority, due_date, recurrence, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
-        fields.title,
-        fields.details ?? '',
-        fields.priority ?? 'medium',
-        fields.dueDate ?? null,
+        task.title,
+        task.details,
+        task.priority,
+        task.dueDate,
+        task.recurrence,
         now,
         now,
       ],
     );
     return {
+      ...task,
       id: result.insertId!,
-      title: fields.title,
-      details: fields.details ?? '',
-      priority: fields.priority ?? 'medium',
-      status: 'pending',
-      dueDate: fields.dueDate ?? null,
+      status: 'pending' as const,
+      streak: 0,
+      lastCompleted: null,
       createdAt: now,
       updatedAt: now,
     };
-  } finally {
-    db.close();
-  }
+  });
 }
 
-export async function listTasks(
-  statusFilter?: TaskStatus,
-): Promise<Task[]> {
-  const db = open({ name: DB_NAME });
-  try {
-    const query = statusFilter
-      ? 'SELECT * FROM tasks WHERE status = ? ORDER BY created_at DESC'
-      : 'SELECT * FROM tasks ORDER BY created_at DESC';
-    const params = statusFilter ? [statusFilter] : [];
-    const result = await db.execute(query, params);
-    return result.rows.map((row: any) => ({
-      id: row.id as number,
-      title: row.title as string,
-      details: row.details as string,
-      priority: row.priority as Priority,
-      status: row.status as TaskStatus,
-      dueDate: row.due_date as string | null,
-      createdAt: row.created_at as number,
-      updatedAt: row.updated_at as number,
-    }));
-  } finally {
-    db.close();
-  }
+export async function listTasks(statusFilter?: TaskStatus): Promise<Task[]> {
+  return withDatabase(tasksDatabase, async db => {
+    const result = await db.execute(
+      `SELECT * FROM tasks ${
+        statusFilter ? 'WHERE status = ?' : ''
+      } ORDER BY created_at DESC, id DESC`,
+      statusFilter ? [statusFilter] : [],
+    );
+    return result.rows.map(toTask);
+  });
+}
+
+export function completeRecurring(task: Task, today: string): Task {
+  if (task.recurrence === 'none') return { ...task, status: 'done' };
+  const due = task.dueDate ?? today;
+  if (task.lastCompleted === today && due > today) return task;
+  return {
+    ...task,
+    status: 'pending',
+    dueDate: nextOccurrence(due, task.recurrence, today),
+    streak: today <= due ? task.streak + 1 : 1,
+    lastCompleted: today,
+  };
 }
 
 export async function updateTask(
   id: number,
-  fields: Partial<{ title: string; details: string; priority: Priority; status: TaskStatus; dueDate: string | null }>,
-): Promise<boolean> {
-  const sets: string[] = [];
-  const values: (string | number | null)[] = [];
-  if (fields.title !== undefined) { sets.push('title = ?'); values.push(fields.title); }
-  if (fields.details !== undefined) { sets.push('details = ?'); values.push(fields.details); }
-  if (fields.priority !== undefined) { sets.push('priority = ?'); values.push(fields.priority); }
-  if (fields.status !== undefined) { sets.push('status = ?'); values.push(fields.status); }
-  if (fields.dueDate !== undefined) { sets.push('due_date = ?'); values.push(fields.dueDate); }
-  if (!sets.length) return false;
-  sets.push('updated_at = ?');
-  values.push(Date.now());
-  values.push(id);
-  const db = open({ name: DB_NAME });
-  try {
-    const result = await db.execute(
-      `UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`,
-      values,
+  fields: Partial<TaskFields>,
+): Promise<Task | null> {
+  return withDatabase(tasksDatabase, async db => {
+    const found = await db.execute('SELECT * FROM tasks WHERE id = ?', [id]);
+    if (!found.rows.length) return null;
+    const today = toDay(new Date());
+    let task: Task = { ...toTask(found.rows[0]), ...fields };
+    if (task.recurrence !== 'none') task.dueDate = task.dueDate ?? today;
+    if (fields.status === 'done') task = completeRecurring(task, today);
+    task.updatedAt = Date.now();
+    await db.execute(
+      `UPDATE tasks SET title = ?, details = ?, priority = ?, status = ?, due_date = ?,
+       recurrence = ?, streak = ?, last_completed = ?, updated_at = ? WHERE id = ?`,
+      [
+        task.title,
+        task.details,
+        task.priority,
+        task.status,
+        task.dueDate,
+        task.recurrence,
+        task.streak,
+        task.lastCompleted,
+        task.updatedAt,
+        id,
+      ],
     );
-    return (result.rowsAffected ?? 0) > 0;
-  } finally {
-    db.close();
-  }
+    return task;
+  });
+}
+
+export async function deleteTask(id: number): Promise<void> {
+  await withDatabase(tasksDatabase, db =>
+    db.execute('DELETE FROM tasks WHERE id = ?', [id]),
+  );
 }
 
 export async function taskCount(): Promise<number> {
-  const db = open({ name: DB_NAME });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tasks'",
-    );
-    if (!tables.rows.length) return 0;
+  return withDatabase(tasksDatabase, async db => {
+    if (!(await hasTable(db, 'tasks'))) return 0;
     const result = await db.execute(
       "SELECT COUNT(*) AS count FROM tasks WHERE status != 'done'",
     );
     return Number(result.rows[0]?.count ?? 0);
-  } finally {
-    db.close();
-  }
+  });
 }

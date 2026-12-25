@@ -28,7 +28,7 @@ npm run android           # run Android
 App.tsx              App state and tab navigation
 src/agent.ts         Agent loop — multi-round tool calling via llama.rn
 src/tools.ts         Tool definitions + executors (search, tasks, docs, datetime, calculate)
-src/tasks.ts         Task CRUD — SQLite-backed to-do management
+src/tasks.ts         Task CRUD, repeats and streaks (OP-SQLite)
 src/notes.ts         Quick capture notes with tags (OP-SQLite)
 src/insights.ts      Daily briefing state and prompt generation
 src/history.ts       Saved conversations and messages (OP-SQLite)
@@ -38,6 +38,12 @@ src/ranking.ts       Pure scoring: cosine similarity, RRF, term coverage, MMR
 src/embeddings.ts    LlamaEmbeddings adapter for GGUF embedding models
 src/database.ts      Low-level SQLite helpers
 src/local.ts         File picker, verified model import, crash recovery, llama.rn lifecycle
+src/dates.ts         Local calendar days, repeats, dates in plain text
+src/planner.ts       Day plan, agent agenda, suggestions, note-to-task extraction
+src/search.ts        Keyword search across tasks, notes, documents, chats
+src/topics.ts        Topics linking notes, tasks and documents
+src/annotations.ts   Passage highlights and comments (OP-SQLite)
+src/export.ts        Markdown export through the share sheet
 src/catalog.ts       Starter models with pinned download URLs and sizes
 src/theme.ts         Light and dark palettes, shared styles
 src/screens/         One component per tab

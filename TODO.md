@@ -15,27 +15,29 @@
 - [x] Model download progress and management UI
 - [x] Error recovery — handle model OOM, corrupted GGUF, interrupted imports
 
-## P1: Productivity Intelligence
+## P1: Productivity Intelligence (Done)
 
-- [ ] Smart inbox — surface unfinished tasks, stale notes, overdue items
-- [ ] Reminder intelligence — time-aware task nudges from agent context
-- [ ] Knowledge graph — link notes, tasks, and documents by topic
-- [ ] Calendar-aware context — day/week view feeding into agent prompts
-- [ ] Recurring tasks and habits tracking
-- [ ] Note-to-task extraction — parse action items from captured notes
-- [ ] Document annotations — highlight and comment on imported files
-- [ ] Search across everything — unified search over notes, tasks, docs, chat
+- [x] Smart inbox — surface unfinished tasks, stale notes, overdue items
+- [x] Reminder intelligence — time-aware task nudges from agent context
+- [x] Knowledge graph — link notes, tasks, and documents by topic
+- [x] Calendar-aware context — day/week view feeding into agent prompts
+- [x] Recurring tasks and habits tracking
+- [x] Note-to-task extraction — parse action items from captured notes
+- [x] Document annotations — highlight and comment on imported files
+- [x] Search across everything — unified search over notes, tasks, docs, chat
 
 ## P2: Interaction & Polish
 
 - [ ] Voice capture — speech-to-text for quick note and task entry
-- [ ] Personal recommendations — suggest actions based on usage patterns
+- [x] Personal recommendations — suggest actions based on usage patterns
 - [ ] Widget support — iOS and Android home screen widgets for quick capture
 - [ ] Share sheet integration — capture from other apps into notes/documents
 - [x] Dark mode and theming
-- [ ] Onboarding flow — guided model download and first document import
-- [ ] Export — markdown, PDF, or plain text export for notes and documents
+- [x] Onboarding flow — guided model download and first document import
+- [x] Export — share chats, notes and documents as Markdown
+- [ ] Export — PDF
 - [ ] Biometric lock — Face ID / fingerprint to protect private data
+- [ ] System notifications for due tasks
 
 ## P3: Advanced
 

@@ -1,10 +1,8 @@
 import RNFS from 'react-native-fs';
 import { OPSQLiteVectorStore } from '@react-native-rag/op-sqlite';
-import {
-  RecursiveCharacterTextSplitter,
-} from 'react-native-rag';
+import { RecursiveCharacterTextSplitter } from 'react-native-rag';
 import { LlamaEmbeddings } from './embeddings';
-import { databaseName, countVectors } from './database';
+import { countVectors, databaseName, hasTable, withDatabase } from './database';
 import { cancelled, paths, removeIfPresent, selectFile } from './local';
 import { type Passage } from './rag';
 import { ensureKeywordIndex, hybridSearch } from './hybrid';
@@ -115,60 +113,70 @@ export async function findPassages(question: string): Promise<Passage[]> {
   );
 }
 
+type StoredPassage = Passage & { position: number };
+
+function documentName(source: string): string {
+  const separator = source.lastIndexOf(' · ');
+  return separator < 0 ? source : source.slice(0, separator);
+}
+
+async function storedPassages(): Promise<StoredPassage[]> {
+  return withDatabase(databaseName, async db => {
+    if (!(await hasTable(db, 'vectors'))) return [];
+    const result = await db.execute(
+      "SELECT id, document, json_extract(metadata, '$.source') AS source FROM vectors ORDER BY rowid",
+    );
+    return result.rows
+      .map(row => {
+        const source = String(row.source ?? 'Untitled');
+        return {
+          id: String(row.id),
+          source,
+          text: String(row.document),
+          position: Number(source.match(/ · (\d+)$/)?.[1] ?? 0),
+        };
+      })
+      .sort((a, b) => a.position - b.position);
+  });
+}
+
+export async function documentTexts(): Promise<
+  { name: string; count: number; text: string }[]
+> {
+  const documents = new Map<string, string[]>();
+  for (const { source, text } of await storedPassages()) {
+    const name = documentName(source);
+    const texts = documents.get(name) ?? [];
+    texts.push(text);
+    documents.set(name, texts);
+  }
+  return [...documents].map(([name, texts]) => ({
+    name,
+    count: texts.length,
+    text: texts.join(' '),
+  }));
+}
+
 export async function listDocumentSources(): Promise<
   { name: string; count: number }[]
 > {
-  const { open } = await import('@op-engineering/op-sqlite');
-  const db = open({ name: databaseName });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vectors'",
-    );
-    if (!tables.rows.length) return [];
-    const result = await db.execute(
-      `SELECT json_extract(metadata, '$.source') AS src, COUNT(*) AS cnt
-       FROM vectors
-       GROUP BY SUBSTR(src, 1, INSTR(src, ' · ') - 1)
-       ORDER BY cnt DESC`,
-    );
-    const groups = new Map<string, number>();
-    for (const row of result.rows as any[]) {
-      const src = String(row.src || '');
-      const docName = src.includes(' · ') ? src.slice(0, src.indexOf(' · ')) : src;
-      groups.set(docName, (groups.get(docName) ?? 0) + 1);
-    }
-    return Array.from(groups, ([name, count]) => ({ name, count }));
-  } finally {
-    db.close();
-  }
+  return (await documentTexts()).map(({ name, count }) => ({ name, count }));
 }
 
-export async function getDocumentPassages(
-  docName: string,
-): Promise<Passage[]> {
-  const { open } = await import('@op-engineering/op-sqlite');
-  const db = open({ name: databaseName });
-  try {
-    const tables = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vectors'",
-    );
-    if (!tables.rows.length) return [];
-    const result = await db.execute(
-      `SELECT document, json_extract(metadata, '$.source') AS src
-       FROM vectors
-       WHERE json_extract(metadata, '$.source') LIKE ? || ' · %'
-          OR json_extract(metadata, '$.source') = ?
-       ORDER BY id ASC`,
-      [docName, docName],
-    );
-    return (result.rows as any[]).map((row, i) => ({
-      id: String(i),
-      source: String(row.src || docName),
-      text: String(row.document || ''),
-    }));
-  } finally {
-    db.close();
-  }
+export async function getDocumentPassages(name: string): Promise<Passage[]> {
+  return (await storedPassages())
+    .filter(({ source }) => documentName(source) === name)
+    .map(({ id, source, text }) => ({ id, source, text }));
+}
+
+export async function deleteDocument(name: string): Promise<void> {
+  const passages = await getDocumentPassages(name);
+  await withDatabase(databaseName, db =>
+    db.transaction(async tx => {
+      for (const { id } of passages)
+        await tx.execute('DELETE FROM vectors WHERE id = ?', [id]);
+    }),
+  );
 }
 
 export { cancelled };
